@@ -167,7 +167,7 @@ export function supplyAvgSeries(days: FlowDay[], actor: FlowActor, window: AvgWi
 
 | 단계 | 내용 | 산출물 | 사용자가 배우는 개념 |
 |---|---|---|---|
-| **1** ✅ 승인 2026-09-11 | `supplyAvgPrice` 순수 함수 + 테스트 → `avgPriceHeadline` 결론 문장 함수 + 테스트 → `/api/flow?ticker=` → `/portfolio` 보유행에 결론 한 줄 + 접힌 3카드 + 평단 위치 바(§3.3a) | 로컬에서 내 평단 vs 외국인 평단 확인 | 가중평균(ΣV/ΣQ)이 산술평균과 다른 이유, 단위 환산 테스트 |
+| **1** ✅ 승인 2026-09-11 · **배포 2026-09-20 main 80dbb3d** | `supplyAvgPrice` 순수 함수 + 테스트 → `avgPriceHeadline` 결론 문장 함수 + 테스트 → `/api/flow?ticker=` → `/portfolio` 보유행에 결론 한 줄 + 접힌 3카드 + 평단 위치 바(§3.3a) | 로컬에서 내 평단 vs 외국인 평단 확인 | 가중평균(ΣV/ΣQ)이 산술평균과 다른 이유, 단위 환산 테스트 |
 | **2** | (a) "외국인이 수익/손실 중인 종목" 목록 — 30종목에 `supplyAvgPrice` 돌려 정렬 (pivo NEW&HOT의 뒤 2목록) → (b) `supplyAvgSeries` 롤링 + 관측소 ③ 레이더(리스트 + 상세 차트) | 관측소 ③ | 롤링 윈도우(슬라이딩 창)와 O(n·W) vs 누적합 O(n) |
 | **3** | 전환 감지(NEW&HOT) — `flowPersistence`와 합쳐 "최근 3일이 직전 5일과 부호가 바뀐 종목" 목록. 설계서 버그(겹치는 창) 고쳐서 | 관측소 ③ 상단 배지 | 겹치는 창 vs 겹치지 않는 창의 차이 |
 | 4 (보류) | 시가총액 대비 강도 분류, 액면분할 정식 처리(KIS 기업정보), 유니버스 확장 | — | — |
