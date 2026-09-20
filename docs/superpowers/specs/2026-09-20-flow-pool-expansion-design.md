@@ -74,7 +74,7 @@ KIS `inquire-investor`를 시장구분 `J`/`NX`/`UN`으로 같은 종목에 호�
 | `src/app/api/observatory/route.ts` `loadAllFlows()` | 디렉터리 전체 대신 **`FLOW_UNIVERSE`(30) 티커의 파일만** 읽는다. 관측소 응답 크기·파싱량 불변 |
 | `src/lib/server/snapshot-data.ts` `loadAllFlows()` | 동일하게 30만. `flowCloseCandles(ticker)`는 파일 하나라 그대로(360 전부 혜택) |
 | `src/app/api/flow/route.ts` | 변경 없음(파일 하나) |
-| `src/app/portfolio/page.tsx` | `SupplyAvgPrice` 표시 조건을 `universeSector(...)` truthy에서 **"flow 파일 존재"**로. 서버 컴포넌트에서 `existsSync(data/flow/{ticker}.json)` 또는 `/api/flow` 404 처리 중 구현 시 택일 |
+| `src/app/portfolio/page.tsx` (클라이언트 컴포넌트) | `SupplyAvgPrice` 표시 조건 `universeSector(...)` truthy 를 **`market === "KR"`**로 완화. 파일 유무는 `SupplyAvgPrice`가 `/api/flow` **404를 받으면 줄 자체를 렌더하지 않는 것**으로 처리(지금은 404 시 "데이터 없음" 문구) |
 
 공통 헬퍼: `src/lib/server/flow-files.ts`에 `loadFlowsFor(tickers)` 하나 두고 두 `loadAllFlows`가 쓴다(중복 제거).
 
