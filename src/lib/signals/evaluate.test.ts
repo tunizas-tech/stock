@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { evaluateRounds } from "./evaluate";
+import { DEFAULT_THRESHOLDS } from "./thresholds";
+import type { Reading, RoundRecord, SourceKey } from "./types";
+
+const DAY = "2026-12-07";
+const slotUtc = (hm: string) => new Date(`${DAY}T${hm}:00+09:00`).toISOString();
+const rd = (value: number, extra: Partial<Reading> = {}): Reading => ({ value, ok: true, ...extra });
+function round(
+  hm: string,
+  data: Partial<Record<SourceKey, Reading>>,
+  status: RoundRecord["status"] = "ok",
+): RoundRecord {
+  return { slot: slotUtc(hm), kind: "compute", status, data };
+}
+const last = <T,>(a: T[]) => a[a.length - 1];
+const th = DEFAULT_THRESHOLDS;
+
+describe("evaluateRounds", () => {
+  it("spot swing uses 55-65 minute baseline", () => {
+    const out = evaluateRounds(
+      [round("09:05", { frgnSpot: rd(0) }), round("10:00", { frgnSpot: rd(500_000) }), round("11:00", { frgnSpot: rd(190_000) })],
+      th,
+    );
+    expect(last(out).cond.FRGN_SPOT_SWING).toBe(true);
+    expect(last(out).metrics.FRGN_SPOT_SWING).toBe(-310_000);
+  });
+
+  it("no baseline in window gives null not false", () => {
+    // 10:00은 실패, 나머지 회차는 55~65분 창 밖(10:10=50분, 09:50=70분)
+    const out = evaluateRounds(
+      [
+        round("09:05", { frgnSpot: rd(1) }),
+        round("09:50", { frgnSpot: rd(500_000) }),
+        round("10:00", { frgnSpot: { value: 0, ok: false } }, "failed"),
+        round("10:10", { frgnSpot: rd(300_000) }),
+        round("11:00", { frgnSpot: rd(100_000) }),
+      ],
+      th,
+    );
+    expect(last(out).cond.FRGN_SPOT_SWING).toBeNull();
+    expect(last(out).warmingUp).toEqual([]);
+  });
+
+  it("warming up in first hour", () => {
+    const out = evaluateRounds([round("09:05", { frgnSpot: rd(0) }), round("09:30", { frgnSpot: rd(10) })], th);
+    expect(last(out).cond.FRGN_SPOT_SWING).toBeNull();
+    expect(last(out).warmingUp).toContain("FRGN_SPOT_SWING");
+  });
+
+  it("flip needs intraday max over 100k", () => {
+    const a = evaluateRounds([round("09:05", { frgnSpot: rd(120_000) }), round("09:10", { frgnSpot: rd(-5_000) })], th);
+    expect(last(a).cond.FRGN_SPOT_FLIP).toBe(true);
+    const b = evaluateRounds([round("09:05", { frgnSpot: rd(90_000) }), round("09:10", { frgnSpot: rd(-5_000) })], th);
+    expect(last(b).cond.FRGN_SPOT_FLIP).toBe(false);
+  });
+
+  it("stale kis value is null", () => {
+    const out = evaluateRounds(
+      ["10:00", "10:05", "10:10", "10:15", "10:20"].map((hm) => round(hm, { frgnSpot: rd(5_000) })),
+      th,
+    );
+    expect(out[3].fresh.frgnSpot).toBe("ok");
+    expect(last(out).fresh.frgnSpot).toBe("stale");
+    expect(last(out).cond.FRGN_SPOT_FLIP).toBeNull();
+    expect(last(out).cond.FRGN_SPOT_SWING).toBeNull();
+  });
+
+  it("yahoo stale by bar age", () => {
+    const barAt = (min: number) => new Date(Date.parse(slotUtc("10:00")) - min * 60_000).toISOString();
+    const stale = evaluateRounds([round("10:00", { nq: rd(98, { prevClose: 100, sourceAt: barAt(26) }) })], th);
+    expect(stale[0].fresh.nq).toBe("stale");
+    expect(stale[0].cond.NQ_DROP).toBeNull();
+    const ok = evaluateRounds([round("10:00", { nq: rd(98, { prevClose: 100, sourceAt: barAt(24) }) })], th);
+    expect(ok[0].cond.NQ_DROP).toBe(true);
+  });
+
+  it("kospi reversal from our recorded high", () => {
+    const out = evaluateRounds([round("09:05", { kospi: rd(5682) }), round("09:10", { kospi: rd(5551) })], th);
+    expect(last(out).metrics.KOSPI_REVERSAL).toBeCloseTo(2.31, 2);
+    expect(last(out).cond.KOSPI_REVERSAL).toBe(true);
+  });
+
+  it("vix disabled is always null", () => {
+    const r = round("10:00", { vix: rd(30, { prevClose: 20 }) });
+    expect(evaluateRounds([r], th)[0].cond.VIX_JUMP).toBe(true);
+    expect(evaluateRounds([r], { ...th, vixEnabled: false })[0].cond.VIX_JUMP).toBeNull();
+  });
+
+  it("skips close rounds and krw uses won", () => {
+    const close: RoundRecord = { ...round("15:35", {}), kind: "close" };
+    const out = evaluateRounds([round("10:00", { krw: rd(1_410, { prevClose: 1_400 }) }), close], th);
+    expect(out).toHaveLength(1);
+    expect(out[0].cond.KRW_JUMP).toBe(true);
+    expect(out[0].metrics.KRW_JUMP).toBe(10);
+  });
+});
