@@ -56,6 +56,13 @@ export function gradeOf(groups: Set<Group>): Grade | null {
   return null;
 }
 
+/** 번호 기준 사건 목록: 등급이 있는 사건만 시작 시각순. 알림 문구의 "n번째 사건"이 이 순서를 따른다. */
+export function gradedIncidents(incidents: Incident[]): Incident[] {
+  return incidents
+    .filter((i) => i.grade !== null)
+    .sort((a, b) => Date.parse(a.openedAt) - Date.parse(b.openedAt));
+}
+
 export function evaluateDay(date: string, rounds: RoundRecord[], th: Thresholds): DayResult {
   const signals = evaluateRounds(rounds, th);
   const states: Record<SignalId, SignalState>[] = [];

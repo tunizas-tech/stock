@@ -14,7 +14,8 @@
     "flow:backfill": "node scripts/flow-backfill.mjs",
     "backtest:run": "tsx scripts/backtest-run.ts",
     "backtest:indicators": "tsx scripts/backtest-indicators.ts",
-    "backtest:rotation": "tsx scripts/backtest-rotation.ts"
+    "backtest:rotation": "tsx scripts/backtest-rotation.ts",
+    "signals:replay": "tsx --env-file-if-exists=.env.local scripts/signals-replay.ts"
   },
   "dependencies": {
     "next": "14.2.35",

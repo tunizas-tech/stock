@@ -10,7 +10,7 @@ import {
 import { kisBase, kisIsMock, signalsMode } from "@/lib/server/signals-env";
 import { collectRound } from "@/lib/signals/collect";
 import { phaseOf, sessionFor, slotOf } from "@/lib/signals/session";
-import { evaluateDay } from "@/lib/signals/engine";
+import { evaluateDay, gradedIncidents } from "@/lib/signals/engine";
 import { DEFAULT_THRESHOLDS } from "@/lib/signals/thresholds";
 import { formatAlert } from "@/lib/signals/format";
 import { todayKst } from "@/lib/kst";
@@ -80,10 +80,8 @@ export async function POST(): Promise<NextResponse> {
   const day = evaluateDay(date, rounds, DEFAULT_THRESHOLDS);
   for (const inc of day.incidents) await upsertIncident(pool, inc, date);
 
-  // 번호는 등급이 있는 사건만 시간순으로 센다(알림 문구의 "n번째 사건").
-  const graded = day.incidents
-    .filter((i) => i.grade !== null)
-    .sort((a, b) => Date.parse(a.openedAt) - Date.parse(b.openedAt));
+  // 번호는 등급이 있는 사건만 시간순으로 센다(알림 문구의 "n번째 사건") — replay와 같은 규칙을 engine의 헬퍼로 쓴다.
+  const graded = gradedIncidents(day.incidents);
   for (const ev of day.alerts) {
     const idx = graded.findIndex((i) => i.key === ev.incidentKey);
     if (idx < 0) continue;
