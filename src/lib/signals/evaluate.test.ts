@@ -82,16 +82,52 @@ describe("evaluateRounds", () => {
   });
 
   it("vix disabled is always null", () => {
-    const r = round("10:00", { vix: rd(30, { prevClose: 20 }) });
+    const r = round("10:00", { vix: rd(30, { prevClose: 20, sourceAt: slotUtc("10:00") }) });
     expect(evaluateRounds([r], th)[0].cond.VIX_JUMP).toBe(true);
     expect(evaluateRounds([r], { ...th, vixEnabled: false })[0].cond.VIX_JUMP).toBeNull();
   });
 
   it("skips close rounds and krw uses won", () => {
     const close: RoundRecord = { ...round("15:35", {}), kind: "close" };
-    const out = evaluateRounds([round("10:00", { krw: rd(1_410, { prevClose: 1_400 }) }), close], th);
+    const out = evaluateRounds([round("10:00", { krw: rd(1_410, { prevClose: 1_400, sourceAt: slotUtc("10:00") }) }), close], th);
     expect(out).toHaveLength(1);
     expect(out[0].cond.KRW_JUMP).toBe(true);
     expect(out[0].metrics.KRW_JUMP).toBe(10);
+  });
+
+  it("yahoo reading without sourceAt is stale", () => {
+    const out = evaluateRounds(
+      [round("10:00", { nq: rd(98, { prevClose: 100 }), vix: rd(30, { prevClose: 20 }), krw: rd(1_420, { prevClose: 1_400 }) })],
+      th,
+    );
+    for (const k of ["nq", "vix", "krw"] as const) expect(out[0].fresh[k]).toBe("stale");
+    expect(out[0].cond.NQ_DROP).toBeNull();
+    expect(out[0].cond.VIX_JUMP).toBeNull();
+    expect(out[0].cond.KRW_JUMP).toBeNull();
+  });
+
+  it("stale round inside window is not used as baseline", () => {
+    // 10:20 값은 10:00부터 그대로라 stale. 11:20 기준 55~65분 창에는 이 회차뿐.
+    const out = evaluateRounds(
+      [round("10:00", { frgnSpot: rd(100_000) }), round("10:20", { frgnSpot: rd(100_000) }), round("11:20", { frgnSpot: rd(-300_000) })],
+      th,
+    );
+    expect(out[1].fresh.frgnSpot).toBe("stale");
+    expect(out[2].cond.FRGN_SPOT_SWING).toBeNull();
+  });
+
+  it("fresh round in window wins over nearer stale one", () => {
+    const out = evaluateRounds(
+      [
+        round("10:00", { frgnSpot: rd(100_000) }),
+        round("10:20", { frgnSpot: rd(100_000) }), // -60분, stale
+        round("10:23", { frgnSpot: rd(200_000) }), // -57분, fresh
+        round("11:20", { frgnSpot: rd(50_000) }),
+      ],
+      th,
+    );
+    expect(out[1].fresh.frgnSpot).toBe("stale");
+    expect(out[2].fresh.frgnSpot).toBe("ok");
+    expect(out[3].metrics.FRGN_SPOT_SWING).toBe(-150_000);
   });
 });

@@ -36,9 +36,9 @@ export function evaluateRounds(rounds: RoundRecord[], th: Thresholds): RoundSign
         lastVal[k] = rd.value;
         f[k] = t - (changedAt[k] as number) > KIS_STALE_MIN * MIN ? "stale" : "ok";
       } else {
-        // sourceAt이 없으면 나이를 알 수 없어 오래됐다고 단정하지 않는다.
-        const age = rd.sourceAt ? t - Date.parse(rd.sourceAt) : 0;
-        f[k] = age > (YAHOO_STALE_MIN[k] as number) * MIN ? "stale" : "ok";
+        // 봉 시각을 모르면 나이를 알 수 없다 → 신선하다고 볼 수 없어 stale(§6.1).
+        const age = rd.sourceAt ? t - Date.parse(rd.sourceAt) : Infinity;
+        f[k] = !(age <= (YAHOO_STALE_MIN[k] as number) * MIN) ? "stale" : "ok";
       }
     }
     return f;
