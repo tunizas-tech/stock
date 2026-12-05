@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { getPool } from "../src/lib/server/db";
 import { listRounds } from "../src/lib/server/signals-repo";
-import { replayDays } from "../src/lib/signals/replay";
+import { parseThresholds, replayDays } from "../src/lib/signals/replay";
 import type { RoundRecord } from "../src/lib/signals/types";
 import { DEFAULT_THRESHOLDS, type Thresholds } from "../src/lib/signals/thresholds";
 
@@ -33,20 +33,33 @@ function dateRange(from: string, to: string): string[] {
   return out;
 }
 
-/** 파일 내용을 기본값 위에 얹는다. 모르는 키는 오타일 가능성이 커서 거부한다. */
+/** 실제 달력 날짜인지 왕복 변환으로 본다(2026-02-30 같은 값을 걸러낸다). */
+function isRealDate(s: string): boolean {
+  return DATE_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+}
+
+/** 파일을 읽어 검증한다. JSON 문법 오류·잘못된 값 모두 어느 키인지 적은 한국어 메시지로 끝난다. */
 function loadThresholds(file: string): Thresholds {
-  const partial = JSON.parse(readFileSync(file, "utf8")) as Partial<Thresholds>;
-  const unknown = Object.keys(partial).filter((k) => !(k in DEFAULT_THRESHOLDS));
-  if (unknown.length) fail(`알 수 없는 기준값 키: ${unknown.join(", ")}`);
-  return { ...DEFAULT_THRESHOLDS, ...partial };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    fail(`기준값 파일을 읽을 수 없습니다(${file}): ${e instanceof Error ? e.message : String(e)}`);
+  }
+  try {
+    return parseThresholds(raw);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
 }
 
 async function main() {
   const from = argValue("--from");
   const to = argValue("--to");
-  if (!from || !to || !DATE_RE.test(from) || !DATE_RE.test(to)) {
+  if (!from || !to) {
     fail("사용법: npm run signals:replay -- --from YYYY-MM-DD --to YYYY-MM-DD [--thresholds file.json]");
   }
+  if (!isRealDate(from) || !isRealDate(to)) fail("--from·--to는 실제 날짜(YYYY-MM-DD)여야 합니다");
   if (from > to) fail("--from이 --to보다 늦습니다");
 
   const thFile = argValue("--thresholds");
@@ -73,7 +86,9 @@ async function main() {
       console.log("극단값:");
       for (const [id, e] of Object.entries(day.extremes)) {
         const hm = new Date(e.slot).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour12: false, hour: "2-digit", minute: "2-digit" });
-        console.log(`· ${id} ${Math.round(e.value)} @${hm}`);
+        // 반올림하면 % 값(2.3 → 3)이 틀어지므로 정수가 아니면 소수 둘째 자리까지 찍는다.
+        const val = Number.isInteger(e.value) ? String(e.value) : e.value.toFixed(2);
+        console.log(`· ${id} ${val} @${hm}`);
       }
       console.log("");
     }
