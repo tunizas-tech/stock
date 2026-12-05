@@ -28,13 +28,16 @@ function stubKisFetch(quoteRes: unknown = QUOTE_RES) {
 
 // 토큰 캐시가 파일이므로 테스트마다 임시 파일로 돌려 저장소 data/ 를 건드리지 않는다.
 let tokenDir: string;
+let prevTokenFile: string | undefined;
 beforeEach(async () => {
+  prevTokenFile = process.env.KIS_TOKEN_FILE;
   tokenDir = await mkdtemp(join(tmpdir(), "kis-test-"));
   process.env.KIS_TOKEN_FILE = join(tokenDir, "token.json");
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
-  delete process.env.KIS_TOKEN_FILE;
+  if (prevTokenFile === undefined) delete process.env.KIS_TOKEN_FILE;
+  else process.env.KIS_TOKEN_FILE = prevTokenFile;
   await rm(tokenDir, { recursive: true, force: true });
 });
 

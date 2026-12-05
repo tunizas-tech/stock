@@ -47,9 +47,14 @@ export async function getKisToken(opts) {
   if (!body || !body.access_token) {
     throw new Error(`KIS 토큰 발급 실패: ${body?.error_description ?? body?.msg1 ?? `HTTP ${res.status}`}`);
   }
-  await atomicWrite(
-    file,
-    JSON.stringify({ token: body.access_token, expiresAt: now() + (body.expires_in - 120) * 1000, base })
-  );
+  // 캐시 저장 실패(읽기 전용 FS 등)로 이미 받은 유효 토큰을 버리면 요청마다 tokenP(분당 1회 제한)를 태운다.
+  try {
+    await atomicWrite(
+      file,
+      JSON.stringify({ token: body.access_token, expiresAt: now() + (body.expires_in - 120) * 1000, base })
+    );
+  } catch (e) {
+    console.warn(`KIS 토큰 캐시 저장 실패 (${file}) — 이번 토큰만 사용합니다: ${e.code ?? e.message}`);
+  }
   return body.access_token;
 }

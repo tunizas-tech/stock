@@ -68,4 +68,14 @@ describe("getKisToken", () => {
     const f = stub({ error_description: "접근토큰 발급 잠시 후 다시 시도하세요(1분당 1회)" });
     await expect(getKisToken(opts({ fetchImpl: f }))).rejects.toThrow(/1분당 1회/);
   });
+
+  it("returns token even when cache file cannot be written", async () => {
+    // 일반 파일 아래 경로 → mkdir/writeFile이 ENOTDIR로 실패한다.
+    await writeFile(join(dir, "plain"), "x");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = await getKisToken(opts({ file: join(dir, "plain", "sub", "token.json"), fetchImpl: stub() }));
+    expect(t).toBe("new-tok");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });
