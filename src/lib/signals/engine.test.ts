@@ -98,6 +98,65 @@ describe("evaluateDay", () => {
     ]);
   });
 
+  it("anchor window is half-open at 30 minutes", () => {
+    // 10:00 외국인 현물 전환(flow, 사건 열림), 10:25 코스피(price, 합류 → orange), 정확히 10:30 원/달러(fx, 합류 못 함)
+    const rounds = day("09:05", "10:40", (hm, i) => ({
+      frgnSpot: rd(hm < "09:30" ? 150_000 + i : hm < "10:00" ? 10_000 + i : -5_000 - i),
+      kospi: rd(hm >= "10:25" ? 5_500 - i : 5_650 + i),
+      krw: yahoo(hm, hm >= "10:30" ? 1_477 : 1_468, 1_465),
+    }));
+    const out = evaluateDay(DAY, rounds, th);
+    expect(out.incidents).toHaveLength(2);
+    const [a, b] = out.incidents;
+    expect(a.closesAt).toBe(slotUtc("10:30"));
+    expect(a.members.map((m) => m.group)).toEqual(["domestic_flow", "domestic_price"]);
+    expect(a.grade).toBe("orange");
+    expect(b.openedAt).toBe(slotUtc("10:30"));
+    expect(b.members.map((m) => m.group)).toEqual(["fx"]);
+    expect(b.grade).toBeNull();
+    expect(out.alerts.map((x) => x.grade)).toEqual(["yellow", "orange"]);
+  });
+
+  it("rearm ends exactly at 60 minutes", () => {
+    // 외국인 현물 전환 10:00(flow 합류) → 10:45·10:50 거짓 2번(꺼짐) → againAt에 다시 0 미만(전환)
+    const flap = (againAt: string) =>
+      day("09:05", "11:10", (hm, i) => {
+        const neg = (hm >= "10:00" && hm < "10:45") || hm >= againAt;
+        return { frgnSpot: rd(hm < "09:30" ? 150_000 + i : neg ? -5_000 - i : 10_000 + i) };
+      });
+    // 55분 뒤(10:55) 전환은 무시
+    const early = evaluateDay(DAY, flap("10:55"), th);
+    expect(early.states[at(early.signals, "10:55")].FRGN_SPOT_FLIP).toBe("on_transition");
+    expect(early.incidents).toHaveLength(1);
+    expect(early.alerts).toHaveLength(1);
+    // 정확히 60분 뒤(11:00) 전환은 새 사건을 연다
+    const exact = evaluateDay(DAY, flap("11:00"), th);
+    expect(exact.incidents.map((x) => x.openedAt)).toEqual([slotUtc("10:00"), slotUtc("11:00")]);
+    expect(exact.alerts.map((x) => [x.grade, x.slot])).toEqual([
+      ["yellow", slotUtc("10:00")],
+      ["yellow", slotUtc("11:00")],
+    ]);
+  });
+
+  it("same-group second signal joins its own open incident", () => {
+    // 10:30 외국인 현물 전환(FLIP, flow 합류), 10:40 현물 60분 급변(SWING, 같은 그룹) → 같은 사건 멤버로 기록
+    const rounds = day("09:05", "10:50", (hm, i) => ({
+      frgnSpot: rd(
+        hm < "09:40" ? 200_000 + i : hm < "10:00" ? 400_000 + i : hm < "10:30" ? 50_000 + i : -1_000 - i,
+      ),
+    }));
+    const out = evaluateDay(DAY, rounds, th);
+    expect(out.states[at(out.signals, "10:35")].FRGN_SPOT_SWING).toBe("off");
+    expect(out.states[at(out.signals, "10:40")].FRGN_SPOT_SWING).toBe("on_transition");
+    expect(out.incidents).toHaveLength(1);
+    expect(out.incidents[0].members).toEqual([
+      { signal: "FRGN_SPOT_FLIP", group: "domestic_flow", at: slotUtc("10:30") },
+      { signal: "FRGN_SPOT_SWING", group: "domestic_flow", at: slotUtc("10:40") },
+    ]);
+    expect(out.incidents[0].grade).toBe("yellow");
+    expect(out.alerts).toHaveLength(1);
+  });
+
   it("group rearm suppresses flapping", () => {
     // 외국인 누적 +120,000 → −1,000 → +5,000 → −2,000 (15분 간격, 회차마다 조금씩 변동)
     const level = (hm: string) =>
@@ -123,10 +182,11 @@ describe("evaluateDay", () => {
     expect(st).toEqual([
       "off", "on_transition", "on_transition", "on_transition", "on_transition", "off", "on_transition",
     ]);
-    // 09:20 재참은 새 전환이 아니다 → 사건 멤버는 09:10 하나뿐
-    expect(out.incidents[0].members).toEqual([
-      { signal: "FRGN_SPOT_FLIP", group: "domestic_flow", at: slotUtc("09:10") },
-    ]);
+    // 09:20 재참은 새 전환이 아니다 → 멤버에 09:20이 없다.
+    // 09:35는 꺼진 뒤의 새 전환이고, 같은 그룹이 들어 있는 열린 사건(09:10~09:40)에 기록된다.
+    expect(out.incidents).toHaveLength(1);
+    expect(out.incidents[0].members.map((m) => m.at)).toEqual([slotUtc("09:10"), slotUtc("09:35")]);
+    expect(out.alerts).toHaveLength(1);
   });
 
   it("hysteresis skips unknown rounds", () => {

@@ -111,8 +111,15 @@ export function evaluateDay(date: string, rounds: RoundRecord[], th: Thresholds)
     const joined = new Set<Group>();
     for (const id of transitions) {
       const g = SIGNAL_GROUP[id];
-      // 재무장 중인 그룹의 전환은 사건을 열지도, 들어가지도 않는다.
-      if ((rearmUntil[g] ?? -Infinity) > t) continue;
+      if ((rearmUntil[g] ?? -Infinity) > t) {
+        // 재무장 중인 그룹의 전환은 새 사건을 열지도, 다른 사건에 들어가지도 않는다(§6.4).
+        // 다만 그 그룹이 이미 들어 있는 열린 사건에는 같은 그룹의 다른 신호로 기록만 남긴다
+        // (등급·재무장 시각은 그대로 — 그룹 수가 늘지 않으므로 새 알림도 없다).
+        if (open?.members.some((m) => m.group === g)) {
+          open.members.push({ signal: id, group: g, at: rs.slot });
+        }
+        continue;
+      }
       if (!open) {
         open = {
           key: `${date}#${rs.slot}`,
