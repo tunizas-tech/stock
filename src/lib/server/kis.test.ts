@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getKisQuote } from "./kis";
 
 // KIS 국내주식 현재가: 토큰 발급(POST /oauth2/tokenP) 후
@@ -23,13 +26,20 @@ function stubKisFetch(quoteRes: unknown = QUOTE_RES) {
   return fn;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+// 토큰 캐시가 파일이므로 테스트마다 임시 파일로 돌려 저장소 data/ 를 건드리지 않는다.
+let tokenDir: string;
+beforeEach(async () => {
+  tokenDir = await mkdtemp(join(tmpdir(), "kis-test-"));
+  process.env.KIS_TOKEN_FILE = join(tokenDir, "token.json");
+});
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  delete process.env.KIS_TOKEN_FILE;
+  await rm(tokenDir, { recursive: true, force: true });
+});
 
-// 토큰 캐시가 모듈 전역이므로 테스트마다 appKey를 달리해 격리한다.
-let seq = 0;
 function creds() {
-  seq += 1;
-  return { appKey: `key-${seq}`, appSecret: "secret" };
+  return { appKey: "key", appSecret: "secret" };
 }
 
 describe("getKisQuote", () => {
