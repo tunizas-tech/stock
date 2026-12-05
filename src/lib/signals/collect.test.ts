@@ -36,7 +36,8 @@ describe("collectRound", () => {
   it("kis rt_cd error becomes ok:false", async () => {
     const { d } = deps((url) => {
       if (url.includes("inquire-index-price")) return json({ rt_cd: "0", output: { bstp_nmix_prpr: "2650.5" } });
-      if (url.includes("FID_INPUT_ISCD=KSP")) return json({ rt_cd: "1", msg1: "err" });
+      // output이 멀쩡히 있어도 rt_cd가 "0"이 아니면 실패여야 한다(검사를 지우면 이 시험이 깨진다).
+      if (url.includes("FID_INPUT_ISCD=KSP")) return json({ rt_cd: "1", msg1: "err", output: [{ frgn_ntby_tr_pbmn: "123" }] });
       if (url.includes("FID_INPUT_ISCD=K2I")) return json({ rt_cd: "0", output: [{ frgn_ntby_qty: "-1200" }] });
       return yahooBody(1, 1, [1]);
     });
@@ -48,10 +49,12 @@ describe("collectRound", () => {
 
   it("timeout becomes ok:false", async () => {
     vi.useFakeTimers();
+    // 늦게 오는 본문도 값이 유효하다 — 시간 제한만이 이 실패를 만들 수 있다.
+    const valid = { rt_cd: "0", output: [{ frgn_ntby_tr_pbmn: "5", frgn_ntby_qty: "5", bstp_nmix_prpr: "5" }] };
     const { d } = deps((url) =>
       url.includes("yahoo")
         ? yahooBody(1, 1, [1])
-        : new Promise<Response>((r) => setTimeout(() => r(json({ rt_cd: "0", output: [{}] })), 6_000)),
+        : new Promise<Response>((r) => setTimeout(() => r(json(valid)), 6_000)),
     );
     const p = collectRound(d);
     await vi.advanceTimersByTimeAsync(20_000);
@@ -60,6 +63,29 @@ describe("collectRound", () => {
     expect(data.frgnFut?.ok).toBe(false);
     expect(data.kospi?.ok).toBe(false);
     expect(data.nq?.ok).toBe(true);
+  });
+
+  it("yahoo timeout becomes ok:false", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { d } = deps((url) =>
+      url.includes("yahoo")
+        ? new Promise<Response>((r) => setTimeout(() => r(yahooBody(1, 1, [1])), 4_500))
+        : json({ rt_cd: "0", output: [{ frgn_ntby_tr_pbmn: "5", frgn_ntby_qty: "5", bstp_nmix_prpr: "5" }] }),
+    );
+    const p = collectRound(d);
+    // 토큰 캐시 파일 I/O는 진짜 비동기라, 가짜 시계를 조금씩 넘기며 실제 틱을 양보한다.
+    // 부하가 큰 전체 실행에서도 안 흔들리게, 끝날 때까지(상한 두고) 반복한다.
+    let done = false;
+    void p.finally(() => { done = true; });
+    for (let i = 0; i < 2_000 && !done; i++) {
+      await new Promise((r) => setImmediate(r));
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    const data = await p;
+    expect(data.nq?.ok).toBe(false);
+    expect(data.vix?.ok).toBe(false);
+    expect(data.krw?.ok).toBe(false);
+    expect(data.frgnSpot?.ok).toBe(true);
   });
 
   it("yahoo bar time and prevClose are captured", async () => {

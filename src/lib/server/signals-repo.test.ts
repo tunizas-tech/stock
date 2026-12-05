@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Queryable } from "./db";
 import {
   ackAlerts, claimExplain, claimRound, expirePending, expirePendingBefore, failStaleRunning, finishRound,
-  hasExplainable, healthFacts, insertAlert, listAlertsForDate, listPending, listRounds, upsertIncident,
+  hasExplainable, healthFacts, lastRoundDate, insertAlert, listAlertsForDate, listPending, listRounds, upsertIncident,
 } from "./signals-repo";
 
 /** 호출 순서대로 미리 준비한 결과를 돌려주는 가짜 Queryable(journal-repo.test와 같은 패턴). */
@@ -128,5 +128,12 @@ describe("signals-repo", () => {
     expect(await hasExplainable(q, now, "2026-12-07")).toBe(false);
     expect(calls[0].text).not.toMatch(/update/i);
     expect(calls[0].text).toMatch(/explained_at is null/);
+  });
+
+  it("lastRoundDate returns the newest round date or null", async () => {
+    const { q, calls } = fakeQ([{ rows: [{ d: "2026-12-02" }], rowCount: 1 }, { rows: [{ d: null }], rowCount: 1 }]);
+    expect(await lastRoundDate(q)).toBe("2026-12-02");
+    expect(await lastRoundDate(q)).toBeNull();
+    expect(calls[0].text).not.toMatch(/update|insert/i);
   });
 });

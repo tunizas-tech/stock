@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const repo = vi.hoisted(() => ({
   claimRound: vi.fn(), failStaleRunning: vi.fn(), finishRound: vi.fn(), listRounds: vi.fn(),
   upsertIncident: vi.fn(), insertAlert: vi.fn(), listPending: vi.fn(), expirePending: vi.fn(),
-  expirePendingBefore: vi.fn(), hasExplainable: vi.fn(),
+  expirePendingBefore: vi.fn(), hasExplainable: vi.fn(), lastRoundDate: vi.fn(), listAlertsForDate: vi.fn(),
 }));
 const collect = vi.hoisted(() => ({ collectRound: vi.fn() }));
 vi.mock("@/lib/server/signals-repo", () => repo);
@@ -12,6 +12,7 @@ vi.mock("@/lib/signals/collect", () => collect);
 vi.mock("@/lib/server/db", () => ({ getPool: () => ({ query: vi.fn() }) }));
 
 import { POST as check } from "./check/route";
+import { GET as summary } from "./summary/route";
 
 const saved = { ...process.env };
 const COMPUTE_NOW = new Date("2026-12-07T01:02:00.000Z"); // 월요일 10:02 KST — 계산 구간
@@ -28,10 +29,12 @@ beforeEach(() => {
   repo.listPending.mockResolvedValue([]);
   repo.listRounds.mockResolvedValue([]);
   repo.hasExplainable.mockResolvedValue(false);
+  repo.listAlertsForDate.mockResolvedValue([]);
   collect.collectRound.mockResolvedValue({ frgnSpot: ok, frgnFut: ok, kospi: ok });
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   process.env = { ...saved };
 });
 
@@ -43,7 +46,6 @@ describe("POST /api/signals/check", () => {
     expect(res.status).toBe(503);
     expect(collect.collectRound).not.toHaveBeenCalled();
     expect(repo.claimRound).not.toHaveBeenCalled();
-    vi.unstubAllEnvs();
   });
 
   it("second check in slot is 409 with pending", async () => {
@@ -80,6 +82,29 @@ describe("POST /api/signals/check", () => {
     for (const c of repo.insertAlert.mock.calls) expect(c[1].status).toBe("shadow");
   });
 
+  it("production refuses a real server URL that merely mentions openapivts", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.KIS_BASE_URL = "https://openapi.koreainvestment.com:9443/?openapivts";
+    expect((await check()).status).toBe(503);
+    expect(collect.collectRound).not.toHaveBeenCalled();
+  });
+
+  it("live mode stores pending alerts and returns them", async () => {
+    process.env.SIGNALS_MODE = "live";
+    const mkRound = (min: number, spot: number) => ({
+      slot: new Date(Date.parse("2026-12-07T00:05:00.000Z") + min * 60_000).toISOString(),
+      kind: "compute" as const, status: "ok" as const,
+      data: { frgnSpot: { ok: true, value: spot }, frgnFut: ok, kospi: ok },
+    });
+    repo.listRounds.mockResolvedValue([mkRound(0, 50_000), mkRound(5, 120_000), mkRound(10, 130_000), mkRound(15, 100_000), mkRound(20, -10_000), mkRound(25, -20_000), mkRound(30, -30_000), mkRound(35, -40_000)]);
+    repo.listPending.mockResolvedValue([{ id: "k:yellow", text: "t", createdAt: "x" }]);
+    const body = await (await check()).json();
+    expect(body.mode).toBe("live");
+    expect(repo.insertAlert).toHaveBeenCalled();
+    for (const c of repo.insertAlert.mock.calls) expect(c[1].status).toBe("pending");
+    expect(body.pending).toEqual([{ id: "k:yellow", text: "t", createdAt: "x" }]);
+  });
+
   it("close record expires pending", async () => {
     vi.setSystemTime(CLOSE_NOW);
     const res = await check();
@@ -95,5 +120,26 @@ describe("POST /api/signals/check", () => {
     const res = await check();
     expect((await res.json()).round).toBe("unavailable");
     expect(repo.finishRound).toHaveBeenCalledWith(expect.anything(), "2026-12-07T01:00:00.000Z", "unavailable", expect.anything());
+  });
+});
+
+describe("GET /api/signals/summary", () => {
+  it("off mode counts open trading days since the last round", async () => {
+    process.env.SIGNALS_MODE = "off";
+    // 마지막 회차 12-02(수) → 12-03(목)·12-04(금)·12-07(월) = 개장일 3일(주말 제외)
+    repo.lastRoundDate.mockResolvedValue("2026-12-02");
+    const { text } = await (await summary()).json();
+    expect(text).toContain("꺼짐 3일째");
+  });
+
+  it("off mode with no rounds at all counts today only", async () => {
+    process.env.SIGNALS_MODE = "off";
+    repo.lastRoundDate.mockResolvedValue(null);
+    expect((await (await summary()).json()).text).toContain("꺼짐 1일째");
+  });
+
+  it("shadow mode shows no off warning", async () => {
+    expect((await (await summary()).json()).text).not.toContain("꺼짐");
+    expect(repo.lastRoundDate).not.toHaveBeenCalled();
   });
 });

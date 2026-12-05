@@ -196,3 +196,12 @@ export async function hasExplainable(q: Queryable, now: Date, date: string): Pro
   );
   return rows.length > 0;
 }
+
+/** 읽기 전용: 회차가 하나라도 기록된 가장 최근 거래일(YYYY-MM-DD). 꺼짐 n일째 계산의 기준점. */
+export async function lastRoundDate(q: Queryable): Promise<string | null> {
+  const { rows } = await q.query(
+    `select to_char(max(trading_date_kst), 'YYYY-MM-DD') as d from signal_rounds`
+  );
+  const d = rows[0]?.d;
+  return d ? String(d) : null;
+}
