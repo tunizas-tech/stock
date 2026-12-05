@@ -173,3 +173,26 @@ export async function listAlertsForDate(
     latencyMs: r.latency_ms === null || r.latency_ms === undefined ? null : Number(r.latency_ms),
   }));
 }
+
+/** 이전 거래일의 미전송은 다음 날 아침에 나가면 안 된다 — check가 pending을 돌려주기 전에 먼저 만료시킨다. */
+export async function expirePendingBefore(q: Queryable, date: string): Promise<number> {
+  const r = await q.query(
+    `update signal_alerts set status = 'expired'
+     where status = 'pending'
+       and incident_key in (select key from signal_incidents where trading_date_kst < $1)`,
+    [date]
+  );
+  return r.rowCount ?? 0;
+}
+
+/** 읽기 전용: claimExplain이 잡을 수 있는 사건이 있는가(같은 조건, explained_at을 쓰지 않는다). */
+export async function hasExplainable(q: Queryable, now: Date, date: string): Promise<boolean> {
+  const { rows } = await q.query(
+    `select 1 from signal_incidents
+     where trading_date_kst = $2 and grade in ('orange','red') and explained_at is null
+       and opened_at >= $1::timestamptz - interval '30 minutes'
+     limit 1`,
+    [now.toISOString(), date]
+  );
+  return rows.length > 0;
+}

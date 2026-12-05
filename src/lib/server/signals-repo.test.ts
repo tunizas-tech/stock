@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Queryable } from "./db";
 import {
-  ackAlerts, claimExplain, claimRound, expirePending, failStaleRunning, finishRound,
-  healthFacts, insertAlert, listAlertsForDate, listPending, listRounds, upsertIncident,
+  ackAlerts, claimExplain, claimRound, expirePending, expirePendingBefore, failStaleRunning, finishRound,
+  hasExplainable, healthFacts, insertAlert, listAlertsForDate, listPending, listRounds, upsertIncident,
 } from "./signals-repo";
 
 /** 호출 순서대로 미리 준비한 결과를 돌려주는 가짜 Queryable(journal-repo.test와 같은 패턴). */
@@ -112,5 +112,21 @@ describe("signals-repo", () => {
       { text: "t", status: "sent", latencyMs: 4200 },
       { text: "u", status: "shadow", latencyMs: null },
     ]);
+  });
+
+  it("expirePendingBefore only touches earlier trading dates", async () => {
+    const { q, calls } = fakeQ([{ rows: [], rowCount: 2 }]);
+    expect(await expirePendingBefore(q, "2026-12-07")).toBe(2);
+    expect(calls[0].text).toMatch(/trading_date_kst < \$1/);
+    expect(calls[0].params).toEqual(["2026-12-07"]);
+  });
+
+  it("hasExplainable is a read-only check", async () => {
+    const { q, calls } = fakeQ([{ rows: [{ "?column?": 1 }], rowCount: 1 }, { rows: [], rowCount: 0 }]);
+    const now = new Date("2026-12-07T01:30:00.000Z");
+    expect(await hasExplainable(q, now, "2026-12-07")).toBe(true);
+    expect(await hasExplainable(q, now, "2026-12-07")).toBe(false);
+    expect(calls[0].text).not.toMatch(/update/i);
+    expect(calls[0].text).toMatch(/explained_at is null/);
   });
 });
