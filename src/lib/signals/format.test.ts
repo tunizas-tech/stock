@@ -59,6 +59,32 @@ describe("formatAlert", () => {
   });
 });
 
+describe("formatAlert robustness", () => {
+  it("failed source at alert slot prints no fake number", () => {
+    const { rounds, inc, ev, day } = setup();
+    const cur = rounds[1].data;
+    cur.frgnSpot = { value: 0, ok: false };
+    cur.kospi = { value: Number.NaN, ok: true };
+    cur.nq = { value: 0, ok: false, prevClose: 19_000 };
+    day.signals[0].metrics = {};
+    const out = formatAlert(ev, inc, day, rounds, 3);
+    expect(out).not.toMatch(/NaN|Infinity|-100%|\+0억/);
+    expect(out).toContain("나스닥 선물 ?");
+  });
+
+  it("no ok history prints no infinity", () => {
+    const { rounds, inc, ev, day } = setup();
+    for (const r of rounds) {
+      r.data.frgnSpot = { value: 5, ok: false };
+      r.data.kospi = { value: 5, ok: false };
+    }
+    inc.members.push({ signal: "FRGN_SPOT_FLIP", group: "domestic_flow", at: slot("10:55") });
+    const out = formatAlert(ev, inc, day, rounds, 3);
+    expect(out).not.toMatch(/Infinity|∞/);
+    expect(out).toContain("외국인 현물(잠정) 최고 ? → ?");
+  });
+});
+
 describe("formatSummary", () => {
   const base = () => {
     const { day } = setup();
@@ -75,6 +101,12 @@ describe("formatSummary", () => {
     expect(s).toContain("보냈을 알림");
     expect(s).toContain("외국인 현물 60분 최대 감소 -1,840억 @13:20");
     expect(s).toContain("수집 76/76회");
+  });
+
+  it("live summary says 오늘 알림 not 보냈을 알림", () => {
+    const s = formatSummary({ ...base(), mode: "live" });
+    expect(s).toContain("오늘 알림 1건");
+    expect(s).not.toContain("보냈을 알림");
   });
 
   it("summary warns off days and missing calendar year", () => {

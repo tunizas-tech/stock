@@ -56,16 +56,27 @@ export function formatAlert(
     if (Date.parse(m.at) <= slotMs && !signals.includes(m.signal)) signals.push(m.signal);
   }
 
-  const reading = (k: SourceKey) => cur?.data[k];
+  // 수집 실패·비정상 값은 숫자로 찍지 않는다(0, NaN이 가짜 수치로 나가는 것 방지).
+  const reading = (k: SourceKey): Reading | undefined => {
+    const r = cur?.data[k];
+    return r && r.ok && Number.isFinite(r.value) ? r : undefined;
+  };
+  const maxOf = (k: "frgnSpot" | "kospi"): number | undefined => {
+    const vals = upTo.flatMap((r) => {
+      const x = r.data[k];
+      return x && x.ok && Number.isFinite(x.value) ? [x.value] : [];
+    });
+    return vals.length ? Math.max(...vals) : undefined;
+  };
   const metric = (id: SignalId) => rs?.metrics[id];
   const abroadTime = (rd: Reading | undefined) => (rd?.sourceAt ? ` (${hm(rd.sourceAt)} 기준)` : "");
 
   const detail = (id: SignalId): string => {
     switch (id) {
       case "FRGN_SPOT_FLIP": {
-        const max = Math.max(...upTo.map((r) => (r.data.frgnSpot?.ok ? r.data.frgnSpot.value : -Infinity)));
+        const max = maxOf("frgnSpot");
         const now = reading("frgnSpot")?.value;
-        return `외국인 현물(잠정) 최고 ${eok(max)} → ${now === undefined ? "?" : eok(now)}`;
+        return `외국인 현물(잠정) 최고 ${max === undefined ? "?" : eok(max)} → ${now === undefined ? "?" : eok(now)}`;
       }
       case "FRGN_SPOT_SWING":
       case "FRGN_FUT_SWING": {
@@ -79,10 +90,10 @@ export function formatAlert(
         return `${name} ${f(now - d)} → ${f(now)}, 60분 ${f(d)}`;
       }
       case "KOSPI_REVERSAL": {
-        const max = Math.max(...upTo.map((r) => (r.data.kospi?.ok ? r.data.kospi.value : -Infinity)));
+        const max = maxOf("kospi");
         const now = reading("kospi")?.value;
         const p = metric(id);
-        return `코스피 09:05 이후 최고 ${num(max)} → ${now === undefined ? "?" : num(now)}${p === undefined ? "" : ` (${pct1(-p)})`}`;
+        return `코스피 09:05 이후 최고 ${max === undefined ? "?" : num(max)} → ${now === undefined ? "?" : num(now)}${p === undefined ? "" : ` (${pct1(-p)})`}`;
       }
       case "NQ_DROP": {
         const p = metric(id) ?? pctVsPrev(reading("nq"));
