@@ -2,7 +2,7 @@
 // 그날 회차 전체로 매번 처음부터 다시 계산한다(저장 상태 없음 → replay와 check가 같은 코드).
 import { evaluateRounds } from "./evaluate";
 import { SIGNAL_GROUP, type Thresholds } from "./thresholds";
-import type { Cond, Group, RoundRecord, RoundSignals, SignalId } from "./types";
+import type { Cond, Group, RoundRecord, RoundSignals, SignalId, SourceKey } from "./types";
 
 export type SignalState = "off" | "on_transition" | "on_background" | "unknown";
 export type Grade = "yellow" | "orange" | "red";
@@ -37,6 +37,18 @@ const ANCHOR_MIN = 30;
 const REARM_MIN = 60;
 /** 꺼짐 = 정상 회차 연속 거짓 횟수(10분 히스테리시스) */
 const OFF_AFTER_FALSES = 2;
+/** 수집 실패·누락 한두 회차는 이 간격 안이면 전환 판단에서 "없던 일"로 본다(오래됨은 해당 없음). */
+const TRANSPARENT_GAP_MIN = 10;
+const FLOW: Partial<Record<SignalId, true>> = { FRGN_SPOT_FLIP: true, FRGN_SPOT_SWING: true, FRGN_FUT_SWING: true };
+const SOURCE: Record<SignalId, SourceKey> = {
+  FRGN_SPOT_FLIP: "frgnSpot",
+  FRGN_SPOT_SWING: "frgnSpot",
+  FRGN_FUT_SWING: "frgnFut",
+  KOSPI_REVERSAL: "kospi",
+  NQ_DROP: "nq",
+  VIX_JUMP: "vix",
+  KRW_JUMP: "krw",
+};
 
 const SIGNALS = Object.keys(SIGNAL_GROUP) as SignalId[];
 const GRADE_RANK: Record<Grade, number> = { yellow: 1, orange: 2, red: 3 };
@@ -71,34 +83,51 @@ export function evaluateDay(date: string, rounds: RoundRecord[], th: Thresholds)
   const alerts: AlertEvent[] = [];
   const extremes: DayResult["extremes"] = {};
 
-  // 신호별 진행 상태. prev = 직전 회차의 실효 조건(판단 불가 회차는 null). 첫 회차 앞은 모름.
+  // 신호별 진행 상태. known = 마지막으로 참·거짓을 안 회차(모름이 끼면 지워진다). 첫 회차 앞은 모름.
   const on = {} as Record<SignalId, "transition" | "background" | null>;
-  const prev = {} as Record<SignalId, Cond>;
+  const known = {} as Record<SignalId, { c: boolean; t: number } | null>;
   const falses = {} as Record<SignalId, number>;
   for (const id of SIGNALS) {
     on[id] = null;
-    prev[id] = null;
+    known[id] = null;
     falses[id] = 0;
   }
   const rearmUntil: Partial<Record<Group, number>> = {};
+  // 외국인 현물 전환은 마지막 전환 때의 그날 최댓값보다 새 고점이 나와야 다시 전환으로 센다
+  // (0 근처를 오르내리는 날 🟡가 시간마다 반복되지 않게).
+  let flipMaxAtTransition: number | null = null;
   let open: Incident | null = null;
 
   for (const rs of signals) {
     const t = Date.parse(rs.slot);
-    // 판단 불가 = 외국인 현물 원재료가 정상이 아님(§6.4). 이 회차는 모든 신호를 "모름"으로 다룬다:
-    // 전환을 세지 않고, 꺼짐 계산에도 넣지 않으며, 다음 정상 회차의 참은 "모름 다음 참" = 배경이 된다.
+    // 판단 불가 = 외국인 현물 원재료가 정상이 아님(§6.4). 이 회차는 외국인 수급 신호(FRGN_*)만 "모름"이다.
+    // 다른 신호는 자기 재료로 판단한다(외국인 값 하나가 빠졌다고 코스피·해외 전환까지 지우지 않게).
     const unavailable = rs.fresh.frgnSpot !== "ok";
     if (unavailable) unavailableSlots.push(rs.slot);
 
     const transitions: SignalId[] = [];
     const st = {} as Record<SignalId, SignalState>;
     for (const id of SIGNALS) {
-      const c: Cond = unavailable ? null : rs.cond[id];
+      const c: Cond = unavailable && FLOW[id] ? null : rs.cond[id];
+      if (c === null) {
+        // 모름의 원인이 일시적 수집 실패·누락이면 전환 판단에서 투명하게 넘긴다(마지막으로 안 값 유지).
+        // 오래됨(값이 멈춤)·준비 중은 진짜 모름 → 다음 참은 배경(§6.3, 멈췄다 한꺼번에 바뀐 값의 거짓 급변 방지).
+        const src = FLOW[id] && unavailable ? "frgnSpot" : SOURCE[id];
+        const f = rs.fresh[src];
+        if (f !== "failed" && f !== "missing") known[id] = null;
+      }
       if (c === true) {
         // 켜진 상태에서 거짓 1번 뒤 참은 계속 켜짐(새 전환 아님).
         if (on[id] === null) {
-          on[id] = prev[id] === false ? "transition" : "background";
-          if (on[id] === "transition") transitions.push(id);
+          const k = known[id];
+          const prevFalse = k !== null && !k.c && t - k.t <= TRANSPARENT_GAP_MIN * MIN;
+          let isTransition = prevFalse;
+          if (isTransition && id === "FRGN_SPOT_FLIP") {
+            isTransition = flipMaxAtTransition === null || rs.flipMax > flipMaxAtTransition;
+            if (isTransition) flipMaxAtTransition = rs.flipMax;
+          }
+          on[id] = isTransition ? "transition" : "background";
+          if (isTransition) transitions.push(id);
         }
         falses[id] = 0;
       } else if (c === false) {
@@ -109,7 +138,7 @@ export function evaluateDay(date: string, rounds: RoundRecord[], th: Thresholds)
       st[id] = on[id] === "transition" ? "on_transition"
         : on[id] === "background" ? "on_background"
         : c === null ? "unknown" : "off";
-      prev[id] = c;
+      if (c !== null) known[id] = { c, t };
     }
     states.push(st);
 

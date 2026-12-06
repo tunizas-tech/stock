@@ -23,7 +23,7 @@ function setup(freshNq: "ok" | "stale" = "ok") {
     slot: slot("10:55"),
     fresh: { frgnSpot: "ok", frgnFut: "ok", kospi: "ok", nq: freshNq, vix: "ok", krw: "ok" },
     cond: {} as RoundSignals["cond"], warmingUp: [],
-    metrics: { FRGN_SPOT_SWING: -313_200, KOSPI_REVERSAL: 2.3055, NQ_DROP: -1.2, KRW_JUMP: 8 },
+    metrics: { FRGN_SPOT_SWING: -313_200, KOSPI_REVERSAL: 2.3055, NQ_DROP: -1.2, KRW_JUMP: 8 }, flipMax: 701_200,
   };
   const inc: Incident = {
     key: `${D}#${slot("10:30")}`, openedAt: slot("10:30"), closesAt: slot("11:00"), grade: "red",

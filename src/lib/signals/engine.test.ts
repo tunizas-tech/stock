@@ -122,7 +122,9 @@ describe("evaluateDay", () => {
     const flap = (againAt: string) =>
       day("09:05", "11:10", (hm, i) => {
         const neg = (hm >= "10:00" && hm < "10:45") || hm >= againAt;
-        return { frgnSpot: rd(hm < "09:30" ? 150_000 + i : neg ? -5_000 - i : 10_000 + i) };
+        // 꺼진 뒤 10:45부터 새 고점(+200,000) → FLIP 재무장(같은 최댓값의 재전환은 세지 않으므로)
+        const pos = hm >= "10:45" ? 200_000 + i : 10_000 + i;
+        return { frgnSpot: rd(hm < "09:30" ? 150_000 + i : neg ? -5_000 - i : pos) };
       });
     // 55분 뒤(10:55) 전환은 무시
     const early = evaluateDay(DAY, flap("10:55"), th);
@@ -158,9 +160,9 @@ describe("evaluateDay", () => {
   });
 
   it("group rearm suppresses flapping", () => {
-    // 외국인 누적 +120,000 → −1,000 → +5,000 → −2,000 (15분 간격, 회차마다 조금씩 변동)
+    // 외국인 누적 +120,000 → −1,000 → +150,000(새 고점) → −2,000 (15분 간격, 회차마다 조금씩 변동)
     const level = (hm: string) =>
-      hm < "09:20" ? 120_000 : hm < "09:35" ? -1_000 : hm < "09:50" ? 5_000 : -2_000;
+      hm < "09:20" ? 120_000 : hm < "09:35" ? -1_000 : hm < "09:50" ? 150_000 : -2_000;
     const rounds = day("09:05", "10:15", (hm, i) => ({ frgnSpot: rd(level(hm) + (level(hm) < 0 ? -i : i)) }));
     const out = evaluateDay(DAY, rounds, th);
     expect(out.states[at(out.signals, "09:20")].FRGN_SPOT_FLIP).toBe("on_transition");
@@ -172,15 +174,16 @@ describe("evaluateDay", () => {
   });
 
   it("hysteresis keeps state on single false", () => {
+    // 09:00 조용한 첫 회차(첫 값은 최댓값에 안 넣음). 09:30 새 고점 → 09:35 전환은 재무장된 새 전환.
     const vals: Record<string, number> = {
-      "09:05": 120_000, "09:10": -1_000, "09:15": 500, "09:20": -1_100,
-      "09:25": 600, "09:30": 700, "09:35": -1_200,
+      "09:00": 1_000, "09:05": 120_000, "09:10": -1_000, "09:15": 500, "09:20": -1_100,
+      "09:25": 600, "09:30": 130_000, "09:35": -1_200,
     };
-    const rounds = day("09:05", "09:35", (hm) => ({ frgnSpot: rd(vals[hm]) }));
+    const rounds = day("09:00", "09:35", (hm) => ({ frgnSpot: rd(vals[hm]) }));
     const out = evaluateDay(DAY, rounds, th);
     const st = out.states.map((s) => s.FRGN_SPOT_FLIP);
     expect(st).toEqual([
-      "off", "on_transition", "on_transition", "on_transition", "on_transition", "off", "on_transition",
+      "off", "off", "on_transition", "on_transition", "on_transition", "on_transition", "off", "on_transition",
     ]);
     // 09:20 재참은 새 전환이 아니다 → 멤버에 09:20이 없다.
     // 09:35는 꺼진 뒤의 새 전환이고, 같은 그룹이 들어 있는 열린 사건(09:10~09:40)에 기록된다.
@@ -192,15 +195,15 @@ describe("evaluateDay", () => {
   it("hysteresis skips unknown rounds", () => {
     // 켜진 뒤 거짓 1번 → 판단 불가 1번 → 거짓 1번 = 연속 거짓 2번으로 꺼짐
     const rounds: RoundRecord[] = [
-      ...day("09:05", "09:15", (hm) => ({
-        frgnSpot: rd({ "09:05": 120_000, "09:10": -1_000, "09:15": 500 }[hm] as number),
+      ...day("09:00", "09:15", (hm) => ({
+        frgnSpot: rd({ "09:00": 1_000, "09:05": 120_000, "09:10": -1_000, "09:15": 500 }[hm] as number),
       })),
       { slot: slotUtc("09:20"), kind: "compute", status: "failed", data: { frgnSpot: { value: 0, ok: false } } },
       ...day("09:25", "09:25", () => ({ frgnSpot: rd(600) })),
     ];
     const out = evaluateDay(DAY, rounds, th);
     expect(out.states.map((s) => s.FRGN_SPOT_FLIP)).toEqual([
-      "off", "on_transition", "on_transition", "on_transition", "off",
+      "off", "off", "on_transition", "on_transition", "on_transition", "off",
     ]);
     expect(out.unavailableSlots).toEqual([slotUtc("09:20")]);
   });
@@ -219,8 +222,8 @@ describe("evaluateDay", () => {
     expect(out.incidents).toEqual([]);
   });
 
-  it("unavailable round makes next true background", () => {
-    // 외국인 현물이 오래된 회차에 나스닥이 새로 참 → 다음 정상 회차에서 배경
+  it("unavailable round nulls only flow signals", () => {
+    // 외국인 현물이 오래된 회차(판단 불가)에도 나스닥은 자기 재료로 판단 → 그 회차에 전환
     const rounds = day("09:05", "09:45", (hm, i) => ({
       // 09:10~09:30 같은 값 → 09:30에 오래됨(판단 불가)
       frgnSpot: rd(hm >= "09:10" && hm <= "09:30" ? 29_000 : 30_000 + i),
@@ -228,9 +231,13 @@ describe("evaluateDay", () => {
     }));
     const out = evaluateDay(DAY, rounds, th);
     expect(out.unavailableSlots).toEqual([slotUtc("09:30")]);
-    expect(out.states[at(out.signals, "09:30")].NQ_DROP).toBe("unknown");
-    expect(out.states[at(out.signals, "09:35")].NQ_DROP).toBe("on_background");
-    expect(out.incidents).toEqual([]);
+    const i0930 = at(out.signals, "09:30");
+    expect(out.states[i0930].FRGN_SPOT_FLIP).toBe("unknown");
+    expect(out.states[i0930].FRGN_SPOT_SWING).toBe("unknown");
+    expect(out.states[i0930].NQ_DROP).toBe("on_transition");
+    expect(out.states[at(out.signals, "09:35")].NQ_DROP).toBe("on_transition");
+    expect(out.incidents.map((x) => x.members.map((m) => m.signal))).toEqual([["NQ_DROP"]]);
+    expect(out.alerts).toEqual([]);
   });
 
   it("abroad-only pair is not alerted without domestic group", () => {
@@ -252,6 +259,54 @@ describe("evaluateDay", () => {
     expect(out.alerts.some((a) => a.grade === "red")).toBe(true);
     expect(Date.parse(out.alerts[0].slot)).toBeLessThan(Date.parse(`${FIXTURE_DATE}T11:30:00+09:00`));
     expect(out.unavailableSlots).toEqual([]);
+  });
+
+  // 픽스처의 지정 회차(KST HH:MM)에서 한 재료만 수집 실패로 바꾼다.
+  const failAt = (key: SourceKey, hms_: string[]): RoundRecord[] =>
+    ROUNDS_2026_12_04.map((r) => {
+      const hm = new Date(Date.parse(r.slot) + 9 * 60 * MIN).toISOString().slice(11, 16);
+      return hms_.includes(hm) ? { ...r, data: { ...r.data, [key]: { value: 0, ok: false } } } : r;
+    });
+  const fx = (hm: string) => new Date(`${FIXTURE_DATE}T${hm}:00+09:00`).toISOString();
+
+  it("single failed frgnSpot fetch keeps 12/4 red", () => {
+    const out = evaluateDay(FIXTURE_DATE, failAt("frgnSpot", ["10:50"]), th);
+    expect(out.unavailableSlots).toEqual([fx("10:50")]);
+    const i1055 = out.signals.findIndex((s) => s.slot === fx("10:55"));
+    expect(out.states[i1055].FRGN_SPOT_SWING).toBe("on_transition");
+    const red = out.alerts.find((a) => a.grade === "red");
+    expect(red).toBeDefined();
+    expect(Date.parse(red!.slot)).toBeLessThanOrEqual(Date.parse(fx("11:00")));
+  });
+
+  it("single failed kospi fetch keeps transition", () => {
+    const out = evaluateDay(FIXTURE_DATE, failAt("kospi", ["10:50"]), th);
+    const i1055 = out.signals.findIndex((s) => s.slot === fx("10:55"));
+    expect(out.states[i1055].KOSPI_REVERSAL).toBe("on_transition");
+    expect(out.alerts.some((a) => a.grade === "red")).toBe(true);
+  });
+
+  it("long outage still makes next true background", () => {
+    // 10:45·10:50 연속 실패 → 마지막으로 안 값(10:40)과 15분 차이 → 다음 참은 배경
+    const out = evaluateDay(FIXTURE_DATE, failAt("frgnSpot", ["10:45", "10:50"]), th);
+    const i1055 = out.signals.findIndex((s) => s.slot === fx("10:55"));
+    expect(out.signals[i1055].cond.FRGN_SPOT_SWING).toBe(true);
+    expect(out.states[i1055].FRGN_SPOT_SWING).toBe("on_background");
+  });
+
+  it("flip hovering near zero alerts once", () => {
+    // 09:30까지 +150,000으로 오른 뒤 15분마다 0을 오르내린다(최댓값 갱신 없음).
+    const rounds = day("09:05", "13:00", (hm, i) => {
+      if (hm < "09:30") return { frgnSpot: rd(100_000 + i * 12_500) };
+      const m = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+      const neg = Math.floor((m - 570) / 15) % 2 === 0;
+      return { frgnSpot: rd(neg ? -1_000 - i : 1_000 + i) };
+    });
+    const out = evaluateDay(DAY, rounds, th);
+    const flipTransitions = out.states.filter((s, k) =>
+      s.FRGN_SPOT_FLIP === "on_transition" && (k === 0 || out.states[k - 1].FRGN_SPOT_FLIP !== "on_transition"));
+    expect(flipTransitions).toHaveLength(1);
+    expect(out.alerts.filter((a) => a.grade === "yellow")).toHaveLength(1);
   });
 
   it("extremes track worst values", () => {

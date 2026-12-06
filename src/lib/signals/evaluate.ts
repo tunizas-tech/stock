@@ -58,10 +58,12 @@ export function evaluateRounds(rounds: RoundRecord[], th: Thresholds): RoundSign
     return best?.v;
   };
 
-  const maxSpot: number[] = [];
-  const maxKospi: number[] = [];
   let ms = -Infinity;
   let mk = -Infinity;
+  // 첫 관측값은 어제 마감 누적이 그대로 남은 값일 수 있다(09:05 KIS 미갱신) → 값이 한 번 바뀌기 전까지는
+  // 전환 최댓값에 넣지 않는다. 대가: 그날 고점이 정말 첫 회차였던 전환은 놓친다.
+  let seed: number | undefined;
+  let seedChanged = false;
 
   return compute.map((r, i) => {
     const t = Date.parse(r.slot);
@@ -76,11 +78,13 @@ export function evaluateRounds(rounds: RoundRecord[], th: Thresholds): RoundSign
 
     // 최댓값은 수집이 성공한 관측 전부(오래됨 표시와 무관하게 실제로 본 값)에서 구한다.
     const spot = r.data.frgnSpot;
-    if (spot?.ok) ms = Math.max(ms, spot.value);
+    if (spot?.ok) {
+      if (seed === undefined) seed = spot.value;
+      else if (spot.value !== seed) seedChanged = true;
+      if (seedChanged) ms = Math.max(ms, spot.value);
+    }
     const kospi = r.data.kospi;
     if (kospi?.ok) mk = Math.max(mk, kospi.value);
-    maxSpot.push(ms);
-    maxKospi.push(mk);
 
     if (spot && fresh.frgnSpot === "ok") {
       cond.FRGN_SPOT_FLIP = ms >= th.flipMax && spot.value < 0;
@@ -124,6 +128,6 @@ export function evaluateRounds(rounds: RoundRecord[], th: Thresholds): RoundSign
       metrics.KRW_JUMP = won;
       cond.KRW_JUMP = won >= th.krwJumpWon;
     }
-    return { slot: r.slot, fresh, cond, warmingUp, metrics };
+    return { slot: r.slot, fresh, cond, warmingUp, metrics, flipMax: ms };
   });
 }

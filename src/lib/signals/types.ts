@@ -36,4 +36,6 @@ export interface RoundSignals {
   cond: Record<SignalId, Cond>;
   warmingUp: SignalId[];
   metrics: Partial<Record<SignalId, number>>;
+  /** 외국인 현물 전환(FLIP)이 쓰는 그날 최댓값(아직 없으면 -Infinity). 엔진의 재무장 판단용. */
+  flipMax: number;
 }

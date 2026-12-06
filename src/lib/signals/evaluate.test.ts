@@ -49,10 +49,25 @@ describe("evaluateRounds", () => {
   });
 
   it("flip needs intraday max over 100k", () => {
-    const a = evaluateRounds([round("09:05", { frgnSpot: rd(120_000) }), round("09:10", { frgnSpot: rd(-5_000) })], th);
+    // 첫 회차 값은 바뀌기 전까지 최댓값에 넣지 않으므로 조용한 첫 회차를 둔다.
+    const open = round("09:00", { frgnSpot: rd(1_000) });
+    const a = evaluateRounds([open, round("09:05", { frgnSpot: rd(120_000) }), round("09:10", { frgnSpot: rd(-5_000) })], th);
     expect(last(a).cond.FRGN_SPOT_FLIP).toBe(true);
-    const b = evaluateRounds([round("09:05", { frgnSpot: rd(90_000) }), round("09:10", { frgnSpot: rd(-5_000) })], th);
+    const b = evaluateRounds([open, round("09:05", { frgnSpot: rd(90_000) }), round("09:10", { frgnSpot: rd(-5_000) })], th);
     expect(last(b).cond.FRGN_SPOT_FLIP).toBe(false);
+  });
+
+  it("yesterday frozen value at first round does not cause morning flip", () => {
+    // 09:05 첫 회차가 어제 마감 누적(+500,000)을 그대로 보여 준 뒤 오늘 값으로 바뀐다.
+    const out = evaluateRounds(
+      [
+        round("09:05", { frgnSpot: rd(500_000) }),
+        round("09:10", { frgnSpot: rd(-3_000) }),
+        round("09:15", { frgnSpot: rd(-5_000) }),
+      ],
+      th,
+    );
+    expect(out.map((o) => o.cond.FRGN_SPOT_FLIP)).toEqual([false, false, false]);
   });
 
   it("stale kis value is null", () => {
