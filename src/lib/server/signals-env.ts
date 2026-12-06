@@ -10,7 +10,8 @@ export function signalsMode(env: Record<string, string | undefined> = process.en
 const REAL_KIS_BASE = "https://openapi.koreainvestment.com:9443";
 
 export function kisBase(env: Record<string, string | undefined> = process.env): string {
-  return env.KIS_BASE_URL || REAL_KIS_BASE;
+  // kis.ts와 같게 끝 슬래시를 떼어 `${base}/uapi/...`가 `//`가 되지 않게 한다.
+  return env.KIS_BASE_URL?.replace(/\/+$/, "") || REAL_KIS_BASE;
 }
 
 /** §8: 운영은 모의서버(openapivts)에만 붙는다 — 실전 서버에 이 기능의 호출이 가지 않게 한다. */

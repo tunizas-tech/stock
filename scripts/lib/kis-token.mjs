@@ -2,6 +2,7 @@
 // tokenP는 발급 자체에 분당 제한이 있어, 프로세스마다 따로 받으면 서로 쫓아내고 발급이 막힌다.
 // 한 번만 시도하고 실패하면 throw한다. 재시도·대기·로그는 호출부 몫이다.
 // 잠금은 없다: 동시에 두 프로세스가 발급하면 마지막 rename이 이기고, 둘 다 유효한 토큰이다.
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -23,10 +24,17 @@ export async function getKisToken(opts) {
   // 테스트가 globalThis.fetch를 바꿔치기하므로 호출 시점에 읽는다.
   const doFetch = opts.fetchImpl ?? ((...a) => globalThis.fetch(...a));
 
+  // 키를 바꾼 뒤(모의↔실전 계정, 재발급) 옛 키의 토큰을 계속 쓰지 않도록 appKey 지문을 함께 저장·비교한다.
+  // 키 자체는 파일에 남기지 않는다(sha256 앞 12자리).
+  const keyHash = createHash("sha256").update(String(appKey)).digest("hex").slice(0, 12);
+
   try {
     const c = JSON.parse(await readFile(file, "utf8"));
-    // 실전 토큰을 모의 서버에(또는 반대로) 재사용하면 안 되므로 발급처가 같을 때만 쓴다.
-    if (c && c.base === base && typeof c.token === "string" && c.expiresAt - now() >= minValidMs) {
+    // 실전 토큰을 모의 서버에(또는 반대로) 재사용하면 안 되므로 발급처·키가 같을 때만 쓴다(지문 없는 옛 파일은 재발급).
+    if (
+      c && c.base === base && c.keyHash === keyHash &&
+      typeof c.token === "string" && c.expiresAt - now() >= minValidMs
+    ) {
       return c.token;
     }
   } catch {
@@ -51,7 +59,7 @@ export async function getKisToken(opts) {
   try {
     await atomicWrite(
       file,
-      JSON.stringify({ token: body.access_token, expiresAt: now() + (body.expires_in - 120) * 1000, base })
+      JSON.stringify({ token: body.access_token, expiresAt: now() + (body.expires_in - 120) * 1000, base, keyHash })
     );
   } catch (e) {
     console.warn(`KIS 토큰 캐시 저장 실패 (${file}) — 이번 토큰만 사용합니다: ${e.code ?? e.message}`);

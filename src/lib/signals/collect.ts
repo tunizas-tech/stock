@@ -6,8 +6,8 @@ import type { Reading, RoundRecord } from "./types";
 
 const KIS_TIMEOUT_MS = 5_000;
 const YAHOO_TIMEOUT_MS = 4_000;
-/** 모의서버 호출 제한을 넘지 않게 KIS 호출 사이를 띄운다. */
-const KIS_GAP_MS = 300;
+/** 모의서버 호출 제한(초당 건수가 실전보다 훨씬 낮다)을 넘지 않게 KIS 호출 사이를 1초 띄운다. */
+const KIS_GAP_MS = 1_000;
 const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 

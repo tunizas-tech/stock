@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatAlert, formatSummary } from "./format";
+import { DEFAULT_THRESHOLDS } from "./thresholds";
 import type { AlertEvent, DayResult, Incident } from "./engine";
 import type { Reading, RoundRecord, RoundSignals } from "./types";
 
@@ -55,7 +56,17 @@ describe("formatAlert", () => {
 
   it("missing abroad data is stated", () => {
     const { rounds, inc, ev, day } = setup("stale");
-    expect(formatAlert(ev, inc, day, rounds, 3)).toContain("해외 데이터 없음");
+    expect(formatAlert(ev, inc, day, rounds, 3)).toContain("해외 데이터 없음(나스닥)");
+  });
+
+  it("missing abroad data names each source", () => {
+    const { rounds, inc, ev, day } = setup();
+    day.signals[0].fresh = { ...day.signals[0].fresh, vix: "stale", krw: "failed" };
+    const text = formatAlert(ev, inc, day, rounds, 3);
+    expect(text).toContain("해외 데이터 없음(원/달러, VIX)");
+    expect(formatAlert(ev, inc, day, rounds, 3, { ...DEFAULT_THRESHOLDS, vixEnabled: false })).toContain(
+      "해외 데이터 없음(원/달러)",
+    );
   });
 });
 

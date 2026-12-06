@@ -129,10 +129,14 @@ export function formatAlert(
   if (ev.background.length) lines.push(`배경: ${ev.background.map(brief).join(", ")}`);
 
   const yahoo: SourceKey[] = th.vixEnabled === false ? ["nq", "krw"] : ["nq", "krw", "vix"];
-  if (rs && yahoo.some((k) => rs.fresh[k] !== "ok")) lines.push("해외 데이터 없음");
+  // 어느 재료가 빠졌는지 적는다 — 하나(예: VIX)만 멈춰도 모든 알림이 막연히 "없음"이라 하지 않게.
+  const missing = rs ? yahoo.filter((k) => rs.fresh[k] !== "ok") : [];
+  if (missing.length) lines.push(`해외 데이터 없음(${missing.map((k) => YAHOO_LABEL[k]).join(", ")})`);
   lines.push(FOOTER);
   return lines.join("\n");
 }
+
+const YAHOO_LABEL: Partial<Record<SourceKey, string>> = { nq: "나스닥", krw: "원/달러", vix: "VIX" };
 
 function extremeValue(id: SignalId, v: number): string {
   if (id === "FRGN_SPOT_SWING") return eok(v);

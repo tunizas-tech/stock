@@ -23,7 +23,9 @@ const opts = (over: object = {}) => ({ base: BASE, appKey: "k", appSecret: "s", 
 describe("getKisToken", () => {
   it("reuses cached token when base matches and >= minValidMs left", async () => {
     const now = 1_000_000;
-    await writeFile(file, JSON.stringify({ token: "cached", expiresAt: now + 31 * 60_000, base: BASE }));
+    const { createHash } = await import("node:crypto");
+    const keyHash = createHash("sha256").update("k").digest("hex").slice(0, 12);
+    await writeFile(file, JSON.stringify({ token: "cached", expiresAt: now + 31 * 60_000, base: BASE, keyHash }));
     const f = stub();
     const t = await getKisToken(opts({ now: () => now, fetchImpl: f }));
     expect(t).toBe("cached");
@@ -40,6 +42,28 @@ describe("getKisToken", () => {
     const saved = JSON.parse(await readFile(file, "utf8"));
     expect(saved.base).toBe(BASE);
     expect(saved.expiresAt).toBe(now + (86400 - 120) * 1000);
+  });
+
+  it("ignores cache from a different appKey", async () => {
+    const now = 1_000_000;
+    const { createHash } = await import("node:crypto");
+    const keyHash = (k: string) => createHash("sha256").update(k).digest("hex").slice(0, 12);
+    // 다른 키로 받은 토큰 → 재발급
+    await writeFile(file, JSON.stringify({ token: "other", expiresAt: now + 3_600_000, base: BASE, keyHash: keyHash("other-key") }));
+    const f = stub();
+    expect(await getKisToken(opts({ now: () => now, fetchImpl: f }))).toBe("new-tok");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    expect(saved.keyHash).toBe(keyHash("k"));
+    expect(JSON.stringify(saved)).not.toContain('"k"');
+    // 같은 키 → 재사용
+    const g = stub();
+    expect(await getKisToken(opts({ now: () => now, fetchImpl: g }))).toBe("new-tok");
+    expect(g).not.toHaveBeenCalled();
+    // 필드가 없는 옛 캐시 → 재발급
+    await writeFile(file, JSON.stringify({ token: "old", expiresAt: now + 3_600_000, base: BASE }));
+    const h = stub();
+    expect(await getKisToken(opts({ now: () => now, fetchImpl: h }))).toBe("new-tok");
+    expect(h).toHaveBeenCalledTimes(1);
   });
 
   it("reissues when less than minValidMs left", async () => {

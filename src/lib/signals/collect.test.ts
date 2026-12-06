@@ -33,6 +33,15 @@ const yahooBody = (price: number, prev: number, ts: number[]) =>
 afterEach(() => vi.useRealTimers());
 
 describe("collectRound", () => {
+  it("kis calls are spaced one second apart", async () => {
+    // 모의서버 초당 호출 제한(토큰 포함) 여유를 두기 위해 1초 간격.
+    const { d } = deps(() => json({ rt_cd: "0", output: [] }));
+    const sleep = vi.fn(async () => {});
+    await collectRound({ ...d, sleep });
+    expect(sleep.mock.calls.length).toBeGreaterThan(0);
+    for (const [ms] of sleep.mock.calls as unknown as [number][]) expect(ms).toBe(1_000);
+  });
+
   it("kis rt_cd error becomes ok:false", async () => {
     const { d } = deps((url) => {
       if (url.includes("inquire-index-price")) return json({ rt_cd: "0", output: { bstp_nmix_prpr: "2650.5" } });

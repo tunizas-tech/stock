@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { kisIsMock, signalsMode } from "./signals-env";
+import { kisBase, kisIsMock, signalsMode } from "./signals-env";
 
 describe("signals-env", () => {
   it("kisIsMock checks the hostname only", () => {
@@ -8,6 +8,16 @@ describe("signals-env", () => {
     expect(kisIsMock({ KIS_BASE_URL: "https://evil.example/openapivts" })).toBe(false);
     expect(kisIsMock({ KIS_BASE_URL: "not a url" })).toBe(false);
     expect(kisIsMock({})).toBe(false);
+  });
+
+  it("kisBase drops trailing slashes", () => {
+    expect(kisBase({ KIS_BASE_URL: "https://openapivts.koreainvestment.com:29443/" })).toBe(
+      "https://openapivts.koreainvestment.com:29443",
+    );
+    expect(kisBase({ KIS_BASE_URL: "https://openapivts.koreainvestment.com:29443//" })).toBe(
+      "https://openapivts.koreainvestment.com:29443",
+    );
+    expect(kisBase({})).toBe("https://openapi.koreainvestment.com:9443");
   });
 
   it("signalsMode defaults to shadow", () => {
