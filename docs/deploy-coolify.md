@@ -73,7 +73,7 @@ select * from journal order by date;
 | `AGENT_TOKEN` | 선택 | 있으면 `POST /api/journal/agent`·뉴스·관측소를 Bearer로 열어 Hermes가 쓴다. `openssl rand -hex 32` |
 | `SIGNALS_TOKEN` | 선택 | 장중 신호 알림의 check·ack·summary·health를 Bearer로 연다. `openssl rand -hex 32`. 서버 설치·운영은 `docs/hermes/signals/README.md` |
 | `SIGNALS_EXPLAIN_TOKEN` | 선택 | 원인 설명 작업 전용(explain-claim 하나만). `SIGNALS_TOKEN`과 다른 값 |
-| `SIGNALS_MODE` | 선택 | `shadow`(기본, 기록만) / `live`(전송) / `off`(비상 스위치). 처음엔 `shadow` |
+| `SIGNALS_MODE` | 선택 | `shadow`(기본, 실시간 알림 보류·기록만. 요약과 `[시험]` 원인 설명은 전송) / `live`(전송) / `off`(비상 스위치). 처음엔 `shadow` |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 | 뉴스용 |
 | `FINNHUB_API_KEY` | 선택 | 미국 종목 시세 폴백 |
 

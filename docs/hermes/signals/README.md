@@ -27,16 +27,19 @@ psql "$DATABASE_URL" -f db/signals-schema.sql
 |---|---|
 | `SIGNALS_TOKEN` | `openssl rand -hex 32` (check·ack·summary·health) |
 | `SIGNALS_EXPLAIN_TOKEN` | `openssl rand -hex 32` (explain-claim 하나만). `AGENT_TOKEN`·`SIGNALS_TOKEN`과 다른 값 |
-| `SIGNALS_MODE` | `shadow` (기본값. 알림을 만들되 보내지 않고 기록만) |
+| `SIGNALS_MODE` | `shadow` (기본값. 실시간 알림은 보내지 않고 기록만. 15:40 요약과 `[시험]` 원인 설명은 그룹에 간다) |
 
-- 토큰은 화면에 찍지 않는다. **서버에서** 생성해 `~/.hermes/.env`에 바로 붙이고 변수는 지운다(`echo`·`cat`으로 확인 금지):
+- 토큰은 화면에 찍지 않는다(`echo`·`cat`·`grep`으로 값 출력 금지). **서버에서** 생성해 `~/.hermes/.env`에 붙이고(이미 있으면 건너뜀), 같은 값을 Coolify API로 `.env`에서 변수로만 읽어 넣는다:
   ```bash
   cp ~/.hermes/.env ~/.hermes/.env.bak-$(date +%Y%m%d)
-  T=$(openssl rand -hex 32); printf 'SIGNALS_TOKEN=%s\n' "$T" >> ~/.hermes/.env; unset T
-  T=$(openssl rand -hex 32); printf 'SIGNALS_EXPLAIN_TOKEN=%s\n' "$T" >> ~/.hermes/.env; unset T
+  for K in SIGNALS_TOKEN SIGNALS_EXPLAIN_TOKEN; do
+    grep -q "^$K=" ~/.hermes/.env || { T=$(openssl rand -hex 32); printf '%s=%s\n' "$K" "$T" >> ~/.hermes/.env; unset T; }
+    V=$(grep "^$K=" ~/.hermes/.env | cut -d= -f2-)
+    capi POST "/applications/zwdzpbgnxgvhzijsvbi81tn9/envs" "$(jq -nc --arg k "$K" --arg v "$V" '{key:$k,value:$v}')" >/dev/null; unset V
+  done
+  capi POST "/applications/zwdzpbgnxgvhzijsvbi81tn9/envs" '{"key":"SIGNALS_MODE","value":"shadow"}' >/dev/null   # 비밀 아님
   ```
-  같은 값을 Coolify에도 넣어야 한다. 헤드리스 서버라 클립보드가 없으므로 둘 중 하나: (a) Coolify 대시보드 환경변수 화면에서, 남이 못 보는 터미널에서 값을 한 번만 읽어(`grep ^SIGNALS_TOKEN= ~/.hermes/.env`) 붙여 넣고 터미널을 지운다. (b) 서버의 `capi` 도우미(`~/.local/bin/capi`, RUNBOOK "stock 앱" 절에 설명)로 앱 envs API에 넣되 값은 `.env`에서 변수로만 읽어 명령줄·출력에 찍지 않는다. `~/set-kis.sh`는 KIS 키 전용이라 토큰에는 쓸 수 없다.
-- `SIGNALS_MODE=shadow`는 Coolify에서 값으로 직접 입력(비밀 아님).
+  엔드포인트는 Coolify API `POST /api/v1/applications/{uuid}/envs`(body `{key,value}`). `capi`(`~/.local/bin/capi`, RUNBOOK "stock 앱" 절)의 호출 형식은 RUNBOOK의 capi 사용 예(`capi POST "<경로>"`)와 같이 하되, RUNBOOK에는 envs 설정 예가 없어 JSON body 인자 형식은 첫 호출에서 확인한다(실패하면 Coolify 대시보드 환경변수 화면에서 입력). 이미 같은 key가 있으면 중복 오류가 나므로 그때는 PATCH 또는 대시보드. `~/set-kis.sh`는 KIS 키 전용이라 토큰에는 쓸 수 없다.
 - 운영에서 `KIS_BASE_URL`에 `openapivts`가 없으면 `check`가 503으로 거부한다(주문 가능한 실전 서버에 붙는 사고 방지). 이미 모의투자 값이면 그대로 둔다.
 
 ## 3. 앱 배포
