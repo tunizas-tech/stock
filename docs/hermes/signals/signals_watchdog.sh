@@ -25,28 +25,44 @@ body=$(curl -s -m 10 -f -H "Authorization: Bearer $TOKEN" "$BASE/api/signals/hea
 if [ -z "$body" ]; then
   reason="health 응답 없음"
 else
-  # 판정은 python으로(시간 계산). 출력: 비어 있으면 정상, 아니면 이유.
+  # 판정은 python으로(시간 계산). 출력: 비어 있으면 정상, 아니면 이유. 어떤 예외든 "이상"으로 취급한다(fail closed).
   reason=$(printf '%s' "$body" | python3 -c '
 import json, sys
 from datetime import datetime, timezone, timedelta
 try:
     h = json.load(sys.stdin)
+    if not isinstance(h, dict):
+        raise ValueError("not a dict")
+    now = datetime.now(timezone.utc)
+    def ts(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    if h.get("mode") == "off":
+        sys.exit()  # 꺼 둔 동안은 감시하지 않는다
+    out = []
+    if h.get("phase") == "compute":
+        last = h.get("lastOkSlot")
+        if last:
+            if now - ts(last) > timedelta(minutes=12):
+                out.append("마지막 성공 회차 12분 초과")
+        else:
+            # 첫 회차 전에는 lastOkSlot이 null이다 — 첫 계산 슬롯에서 12분 지나서야 멈춤으로 본다.
+            # firstComputeSlot이 없으면 개장+5분=09:05 KST로 가정(개장이 늦은 날은 서버가 값을 준다).
+            first = h.get("firstComputeSlot")
+            if first:
+                first = ts(first)
+            else:
+                kst = now + timedelta(hours=9)
+                first = datetime(kst.year, kst.month, kst.day, 9, 5, tzinfo=timezone.utc) - timedelta(hours=9)
+            if now - first > timedelta(minutes=12):
+                out.append("마지막 성공 회차 12분 초과")
+    p = h.get("oldestPendingAt")
+    if p and now - ts(p) > timedelta(minutes=10):
+        out.append("미전송 알림 10분 초과")
+    print(", ".join(out))
+except SystemExit:
+    raise
 except Exception:
-    print("health 응답 이상"); sys.exit()
-now = datetime.now(timezone.utc)
-def ts(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
-if h.get("mode") == "off":
-    sys.exit()  # 꺼 둔 동안은 감시하지 않는다
-out = []
-if h.get("phase") == "compute":
-    last = h.get("lastOkSlot")
-    if not last or now - ts(last) > timedelta(minutes=12):
-        out.append("마지막 성공 회차 12분 초과")
-p = h.get("oldestPendingAt")
-if p and now - ts(p) > timedelta(minutes=10):
-    out.append("미전송 알림 10분 초과")
-print(", ".join(out))
-')
+    print("health 응답 이상")
+') || reason="health 판정 실패"
 fi
 
 prev="ok"; [ -f "$STATE" ] && prev=$(cat "$STATE")
@@ -54,8 +70,11 @@ if [ -n "$reason" ]; then now_state="down:$reason"; else now_state="ok"; fi
 
 notify() {
   if [ "${SIGNALS_WATCHDOG_DRY:-}" = "1" ]; then echo "$1"; return 0; fi
-  curl -s -m 10 -o /dev/null -X POST "https://api.telegram.org/bot$(env_get TELEGRAM_BOT_TOKEN)/sendMessage" \
-    --data-urlencode "chat_id=$(env_get SIGNALS_CHAT_ID)" --data-urlencode "text=$1"
+  curl -s -f -m 10 -o /dev/null -X POST "https://api.telegram.org/bot$(env_get TELEGRAM_BOT_TOKEN)/sendMessage" \
+    --data-urlencode "chat_id=$(env_get SIGNALS_CHAT_ID)" --data-urlencode "text=$1" && return 0
+  # 4xx·5xx·무응답이면 보낸 것으로 치지 않는다(상태 파일이 안 바뀌어 다음 회차에 재시도). 토큰은 남기지 않는다.
+  mkdir -p "$HOME/logs" && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) watchdog 텔레그램 전송 실패" >> "$HOME/logs/signals.log"
+  return 1
 }
 
 # 이유 문구가 조금 바뀌어도(예: 둘 다 → 하나) 계속 장애면 다시 울리지 않는다: 장애/정상 여부만 비교.

@@ -2,7 +2,10 @@
 // 별도 토큰(SIGNALS_EXPLAIN_TOKEN)이 이 경로 하나만 연다.
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/server/db";
-import { claimExplain } from "@/lib/server/signals-repo";
+import { claimExplain, listRounds } from "@/lib/server/signals-repo";
+import { evaluateDay, gradedIncidents } from "@/lib/signals/engine";
+import { DEFAULT_THRESHOLDS } from "@/lib/signals/thresholds";
+import { todayKst } from "@/lib/kst";
 import { signalsMode } from "@/lib/server/signals-env";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,5 +20,9 @@ export async function POST(): Promise<NextResponse> {
 
   const claimed = await claimExplain(pool, new Date());
   if (!claimed) return new NextResponse(null, { status: 204 });
-  return NextResponse.json({ ...claimed, mode });
+  // 알림 문구의 "(사건 #n)"과 같은 번호 — check와 같은 gradedIncidents 규칙으로 그날 회차에서 다시 센다.
+  const date = todayKst(new Date());
+  const day = evaluateDay(date, await listRounds(pool, date), DEFAULT_THRESHOLDS);
+  const idx = gradedIncidents(day.incidents).findIndex((i) => i.key === claimed.incidentKey);
+  return NextResponse.json({ ...claimed, incidentNo: idx >= 0 ? idx + 1 : null, mode });
 }

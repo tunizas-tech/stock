@@ -60,17 +60,18 @@ def run_check(check, send, ack, trigger, log, now):
 
     acks = []
     for item in resp.get("pending", []):
-        text = item["text"]
+        # 항목 하나가 이상해도(필드 누락 등) 이미 보낸 것의 ack를 잃지 않게 본문 전체를 per-item try로 감싼다.
         try:
-            if now - parse_iso(item["createdAt"]) > DELAY_AFTER:
-                text = "(지연) " + text
-        except (KeyError, ValueError):
-            pass
-        try:
+            text = item["text"]
+            try:
+                if now - parse_iso(item["createdAt"]) > DELAY_AFTER:
+                    text = "(지연) " + text
+            except (KeyError, ValueError):
+                pass
             acks.append({"id": item["id"], "messageId": send(text)})
         except Exception as e:  # noqa: BLE001
             # 보내지 못한 것은 ack하지 않는다 — pending으로 남아 다음 회차에 다시 시도된다.
-            log(f"전송 실패 id={item.get('id')}: {type(e).__name__}")
+            log(f"전송 실패: {type(e).__name__}")
     if acks:
         try:
             ack(acks)

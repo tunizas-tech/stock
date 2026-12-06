@@ -12,3 +12,6 @@ next-env.d.ts
 
 # 참고용으로 내려받은 외부 저장소 — 앱 코드가 아니다
 clone/
+
+# Python 캐시
+__pycache__/

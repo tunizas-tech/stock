@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getPool } from "@/lib/server/db";
 import { healthFacts } from "@/lib/server/signals-repo";
 import { kisIsMock, signalsMode } from "@/lib/server/signals-env";
-import { calendarHasYear, phaseOf, sessionFor, slotOf } from "@/lib/signals/session";
+import { calendarHasYear, expectedComputeSlots, phaseOf, sessionFor, slotOf } from "@/lib/signals/session";
 import { todayKst } from "@/lib/kst";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +19,8 @@ export async function GET(): Promise<NextResponse> {
   return NextResponse.json({
     mode: signalsMode(),
     phase: phaseOf(slotOf(now), sessionFor(date)),
+    // 감시자가 "첫 회차 전"과 "멈춤"을 가르는 기준 — 개장이 늦은 날은 10:05부터다. 휴장이면 null.
+    firstComputeSlot: expectedComputeSlots(sessionFor(date))[0] ?? null,
     lastOkSlot: facts.lastOkSlot,
     oldestPendingAt: facts.oldestPendingAt,
     mockOk: kisIsMock(),

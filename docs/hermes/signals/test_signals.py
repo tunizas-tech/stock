@@ -97,6 +97,18 @@ class SignalsTest(unittest.TestCase):
         self.assertEqual(f.sent, ["x"])
 
 
+class MalformedItemTest(unittest.TestCase):
+    def test_malformed_item_does_not_block_ack_of_sent(self):
+        f = Fake(resp([
+            {"id": "a", "text": "ok", "createdAt": iso(1)},
+            {"id": "b", "createdAt": iso(1)},  # text 없음
+            {"id": "c", "text": "ok2", "createdAt": iso(1)},
+        ]))
+        f.run()
+        self.assertEqual([a["id"] for a in f.acks[0]], ["a", "c"])
+        self.assertEqual(len(f.logs), 1)
+
+
 class ExplainInputTest(unittest.TestCase):
     def test_summary_text(self):
         import explain_input
@@ -109,6 +121,31 @@ class ExplainInputTest(unittest.TestCase):
         self.assertIn("red", out)
         self.assertIn("NQ_DROP", out)
         self.assertIn("shadow", out)
+
+    def _main(self, claim_fn):
+        import explain_input
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            explain_input.main(claim_fn)
+        return buf.getvalue().strip().splitlines()
+
+    def test_main_204_skips(self):
+        self.assertEqual(self._main(lambda: None)[-1], '{"wakeAgent": false}')
+
+    def test_main_exception_skips(self):
+        def boom():
+            raise RuntimeError("x")
+        self.assertEqual(self._main(boom)[-1], '{"wakeAgent": false}')
+
+    def test_main_malformed_body_skips(self):
+        self.assertEqual(self._main(lambda: {"grade": "red"})[-1], '{"wakeAgent": false}')
+        self.assertEqual(self._main(lambda: ["x"])[-1], '{"wakeAgent": false}')
+
+    def test_main_happy_path_has_incident_number(self):
+        lines = self._main(lambda: {"incidentKey": "k", "grade": "red", "openedAt": "2027-03-02T01:10:00Z",
+                                    "members": [], "mode": "live", "incidentNo": 3})
+        self.assertIn("사건 #3", "\n".join(lines))
+        self.assertNotEqual(lines[-1], '{"wakeAgent": false}')
 
 
 if __name__ == "__main__":
