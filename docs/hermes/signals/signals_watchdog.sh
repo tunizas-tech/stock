@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # 신호 감시자 — 5분 cron(signals.py와 별개 프로세스). hermes CLI를 쓰지 않고 curl로만 동작한다.
-# 장애 = (계산 구간에서 마지막 성공 회차 12분 초과) | (health 무응답) | (미전송 10분 초과).
+# 장애 = (계산 구간에서 마지막 성공 회차 12분 초과) | (계산 구간에서 외국인 수급 값 20분 넘게 그대로)
+#      | (health 2회 연속 무응답) | (미전송 10분 초과) | (모의서버 아님).
 # 상태가 바뀔 때만 Bot API로 직접 알린다: "🚨 신호 감시 멈춤: <이유>" / "✅ 신호 감시 복구".
+# 계산 구간 밖(장 전·마감 뒤·휴장)이나 꺼짐 모드에서는 health가 답해도 상태를 바꾸지 않는다(15:25 거짓 "복구" 방지).
+# 상태 파일: 1줄 = ok | down:<이유>, 2줄 = health 연속 무응답 횟수.
 # 환경값(없으면 ~/.hermes/.env): STOCK_BASE_URL, SIGNALS_TOKEN, TELEGRAM_BOT_TOKEN, SIGNALS_CHAT_ID
 # 테스트용: SIGNALS_WATCHDOG_STATE(상태 파일 경로), SIGNALS_WATCHDOG_DRY=1(전송 대신 출력)
 set -u
@@ -20,11 +23,20 @@ env_get() {
 BASE=$(env_get STOCK_BASE_URL); BASE="${BASE%/}"
 TOKEN=$(env_get SIGNALS_TOKEN)
 
+prev="ok"; misses=0
+if [ -f "$STATE" ]; then
+  prev=$(sed -n 1p "$STATE"); [ -n "$prev" ] || prev="ok"
+  misses=$(sed -n 2p "$STATE"); case "$misses" in ''|*[!0-9]*) misses=0 ;; esac
+fi
+
 reason=""
 body=$(curl -s -m 10 -f -H "Authorization: Bearer $TOKEN" "$BASE/api/signals/health") || body=""
 if [ -z "$body" ]; then
-  reason="health 응답 없음"
+  # 배포 재시작·순간 끊김 한 번으로 울리지 않게 2회 연속(약 10분)일 때만 장애로 본다.
+  misses=$((misses + 1))
+  if [ "$misses" -ge 2 ]; then reason="health 응답 없음"; else reason="__HOLD__"; fi
 else
+  misses=0
   # 판정은 python으로(시간 계산). 출력: 비어 있으면 정상, 아니면 이유. 어떤 예외든 "이상"으로 취급한다(fail closed).
   reason=$(printf '%s' "$body" | python3 -c '
 import json, sys
@@ -36,28 +48,36 @@ try:
     now = datetime.now(timezone.utc)
     def ts(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
     if h.get("mode") == "off":
-        sys.exit()  # 꺼 둔 동안은 감시하지 않는다
+        print("__HOLD__")  # 꺼 둔 동안은 감시하지 않는다(상태도 그대로)
+        sys.exit()
     out = []
-    if h.get("phase") == "compute":
-        last = h.get("lastOkSlot")
-        if last:
-            if now - ts(last) > timedelta(minutes=12):
-                out.append("마지막 성공 회차 12분 초과")
+    compute = h.get("phase") == "compute"
+    if compute:
+        # firstComputeSlot이 없으면 개장+5분=09:05 KST로 가정(개장이 늦은 날은 서버가 값을 준다).
+        first = h.get("firstComputeSlot")
+        if first:
+            first = ts(first)
         else:
-            # 첫 회차 전에는 lastOkSlot이 null이다 — 첫 계산 슬롯에서 12분 지나서야 멈춤으로 본다.
-            # firstComputeSlot이 없으면 개장+5분=09:05 KST로 가정(개장이 늦은 날은 서버가 값을 준다).
-            first = h.get("firstComputeSlot")
-            if first:
-                first = ts(first)
-            else:
-                kst = now + timedelta(hours=9)
-                first = datetime(kst.year, kst.month, kst.day, 9, 5, tzinfo=timezone.utc) - timedelta(hours=9)
-            if now - first > timedelta(minutes=12):
-                out.append("마지막 성공 회차 12분 초과")
+            kst = now + timedelta(hours=9)
+            first = datetime(kst.year, kst.month, kst.day, 9, 5, tzinfo=timezone.utc) - timedelta(hours=9)
+
+        def older(key, minutes):
+            # 첫 회차 전에는 값이 null이다 — 첫 계산 슬롯에서 같은 시간이 지나서야 멈춤으로 본다.
+            v = h.get(key)
+            return now - (ts(v) if v else first) > timedelta(minutes=minutes)
+
+        if older("lastOkSlot", 12):
+            out.append("마지막 성공 회차 12분 초과")
+        # 회차는 성공해도 KIS 값이 멈춰 있으면 판단 불가(알림 0통인데 조용해 보임) — 따로 알린다.
+        if older("lastFreshSlot", 20):
+            out.append("외국인 수급 데이터 멈춤")
+    if h.get("mockOk") is False:
+        out.append("모의서버 아님(mockOk=false)")
     p = h.get("oldestPendingAt")
     if p and now - ts(p) > timedelta(minutes=10):
         out.append("미전송 알림 10분 초과")
-    print(", ".join(out))
+    # 계산 구간 밖에서 이상이 없으면 판단을 보류한다 — 장애 상태에서 장이 끝났다고 "복구"라 하지 않게.
+    print(", ".join(out) if out or compute else "__HOLD__")
 except SystemExit:
     raise
 except Exception:
@@ -65,7 +85,8 @@ except Exception:
 ') || reason="health 판정 실패"
 fi
 
-prev="ok"; [ -f "$STATE" ] && prev=$(cat "$STATE")
+save() { printf '%s\n%s\n' "$1" "$misses" > "$STATE"; }
+if [ "$reason" = "__HOLD__" ]; then save "$prev"; exit 0; fi
 if [ -n "$reason" ]; then now_state="down:$reason"; else now_state="ok"; fi
 
 notify() {
@@ -78,10 +99,11 @@ notify() {
 }
 
 # 이유 문구가 조금 바뀌어도(예: 둘 다 → 하나) 계속 장애면 다시 울리지 않는다: 장애/정상 여부만 비교.
+# 알림 전송이 실패하면 이전 상태를 남겨 다음 회차에 다시 시도한다(무응답 횟수는 항상 저장).
 case "$prev:$now_state" in
-  ok:down:*) notify "🚨 신호 감시 멈춤: $reason" && printf '%s' "$now_state" > "$STATE" ;;
-  down:*:ok) notify "✅ 신호 감시 복구" && printf '%s' "$now_state" > "$STATE" ;;
-  down:*:down:*) printf '%s' "$now_state" > "$STATE" ;;
-  *) [ -f "$STATE" ] || printf '%s' "$now_state" > "$STATE" ;;
+  ok:down:*) if notify "🚨 신호 감시 멈춤: $reason"; then save "$now_state"; else save "$prev"; fi ;;
+  down:*:ok) if notify "✅ 신호 감시 복구"; then save "$now_state"; else save "$prev"; fi ;;
+  down:*:down:*) save "$now_state" ;;
+  *) save "$now_state" ;;
 esac
 exit 0

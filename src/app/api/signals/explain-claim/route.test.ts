@@ -31,6 +31,19 @@ describe("POST /api/signals/explain-claim", () => {
     expect((await res.json()).incidentNo).toBe(3);
   });
 
+  it("incidentNo lookup failure after claim still returns the claim", async () => {
+    // 이미 explained_at이 찍힌 뒤라 500을 내면 설명이 영영 사라진다 → 번호만 비운다.
+    repo.claimExplain.mockResolvedValue({ incidentKey: "c", grade: "red", openedAt: "2026-12-07T02:00:00.000Z", members: [] });
+    repo.listRounds.mockRejectedValue(new Error("db down"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.incidentKey).toBe("c");
+    expect(body.incidentNo).toBeNull();
+    err.mockRestore();
+  });
+
   it("204 when nothing to claim", async () => {
     repo.claimExplain.mockResolvedValue(null);
     expect((await POST()).status).toBe(204);

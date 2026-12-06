@@ -21,8 +21,15 @@ export async function POST(): Promise<NextResponse> {
   const claimed = await claimExplain(pool, new Date());
   if (!claimed) return new NextResponse(null, { status: 204 });
   // 알림 문구의 "(사건 #n)"과 같은 번호 — check와 같은 gradedIncidents 규칙으로 그날 회차에서 다시 센다.
-  const date = todayKst(new Date());
-  const day = evaluateDay(date, await listRounds(pool, date), DEFAULT_THRESHOLDS);
-  const idx = gradedIncidents(day.incidents).findIndex((i) => i.key === claimed.incidentKey);
-  return NextResponse.json({ ...claimed, incidentNo: idx >= 0 ? idx + 1 : null, mode });
+  // 이미 explained_at을 찍었으므로 번호 조회가 실패해도 500을 내지 않는다(내면 이 사건 설명이 영영 빠진다) → 번호만 null.
+  let incidentNo: number | null = null;
+  try {
+    const date = todayKst(new Date());
+    const day = evaluateDay(date, await listRounds(pool, date), DEFAULT_THRESHOLDS);
+    const idx = gradedIncidents(day.incidents).findIndex((i) => i.key === claimed.incidentKey);
+    if (idx >= 0) incidentNo = idx + 1;
+  } catch (e) {
+    console.error("explain-claim 사건 번호 조회 실패:", e instanceof Error ? e.message : e);
+  }
+  return NextResponse.json({ ...claimed, incidentNo, mode });
 }

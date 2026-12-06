@@ -5,6 +5,7 @@ const repo = vi.hoisted(() => ({
   claimRound: vi.fn(), failStaleRunning: vi.fn(), finishRound: vi.fn(), listRounds: vi.fn(),
   upsertIncident: vi.fn(), insertAlert: vi.fn(), listPending: vi.fn(), expirePending: vi.fn(),
   expirePendingBefore: vi.fn(), hasExplainable: vi.fn(), lastRoundDate: vi.fn(), listAlertsForDate: vi.fn(),
+  healthFacts: vi.fn(),
 }));
 const collect = vi.hoisted(() => ({ collectRound: vi.fn() }));
 vi.mock("@/lib/server/signals-repo", () => repo);
@@ -13,6 +14,7 @@ vi.mock("@/lib/server/db", () => ({ getPool: () => ({ query: vi.fn() }) }));
 
 import { POST as check } from "./check/route";
 import { GET as summary } from "./summary/route";
+import { GET as health } from "./health/route";
 
 const saved = { ...process.env };
 const COMPUTE_NOW = new Date("2026-12-07T01:02:00.000Z"); // 월요일 10:02 KST — 계산 구간
@@ -138,8 +140,35 @@ describe("GET /api/signals/summary", () => {
     expect((await (await summary()).json()).text).toContain("꺼짐 1일째");
   });
 
+  it("closed day returns 204 with nothing to send", async () => {
+    vi.setSystemTime(new Date("2026-12-05T07:00:00.000Z")); // 토요일 16:00 KST
+    const res = await summary();
+    expect(res.status).toBe(204);
+    expect(repo.listRounds).not.toHaveBeenCalled();
+  });
+
   it("shadow mode shows no off warning", async () => {
     expect((await (await summary()).json()).text).not.toContain("꺼짐");
     expect(repo.lastRoundDate).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/signals/health", () => {
+  it("reports lastFreshSlot = latest round whose foreign spot value was fresh", async () => {
+    repo.healthFacts.mockResolvedValue({ lastOkSlot: "2026-12-07T00:35:00.000Z", oldestPendingAt: null });
+    // 09:05·09:10 값이 바뀐 뒤 09:35까지 그대로 → 09:25까지 신선(15분), 09:30부터 오래됨
+    const vals = [1_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000];
+    repo.listRounds.mockResolvedValue(vals.map((v, i) => ({
+      slot: new Date(Date.parse("2026-12-07T00:05:00.000Z") + i * 5 * 60_000).toISOString(),
+      kind: "compute", status: "ok", data: { frgnSpot: { ok: true, value: v } },
+    })));
+    const body = await (await health()).json();
+    expect(body.lastFreshSlot).toBe("2026-12-07T00:25:00.000Z");
+    expect(body.lastOkSlot).toBe("2026-12-07T00:35:00.000Z");
+  });
+
+  it("lastFreshSlot is null before any round", async () => {
+    repo.healthFacts.mockResolvedValue({ lastOkSlot: null, oldestPendingAt: null });
+    expect((await (await health()).json()).lastFreshSlot).toBeNull();
   });
 });

@@ -28,6 +28,8 @@ export async function GET(): Promise<NextResponse> {
   if (!pool) return NextResponse.json({ error: "DATABASE_URL 미설정" }, { status: 503 });
 
   const date = todayKst(new Date());
+  // 휴장일에는 보낼 요약이 없다 — 204면 signals.py summary가 아무것도 보내지 않는다.
+  if (!sessionFor(date).open) return new NextResponse(null, { status: 204 });
   const mode = signalsMode();
   const [rounds, alerts] = await Promise.all([listRounds(pool, date), listAlertsForDate(pool, date)]);
   const day = evaluateDay(date, rounds, DEFAULT_THRESHOLDS);

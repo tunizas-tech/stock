@@ -109,6 +109,26 @@ class MalformedItemTest(unittest.TestCase):
         self.assertEqual(len(f.logs), 1)
 
 
+class SummaryTest(unittest.TestCase):
+    def _run(self, status, body):
+        sent, logs = [], []
+        rc = signals.run_summary(lambda: (status, body), lambda t: sent.append(t) or 1, logs.append)
+        return rc, sent, logs
+
+    def test_204_closed_day_sends_nothing(self):
+        rc, sent, logs = self._run(204, None)
+        self.assertEqual((rc, sent, logs), (0, [], []))
+
+    def test_200_sends_text(self):
+        rc, sent, _ = self._run(200, {"text": "📋 요약"})
+        self.assertEqual((rc, sent), (0, ["📋 요약"]))
+
+    def test_error_status_logs_and_fails(self):
+        rc, sent, logs = self._run(503, {"error": "x"})
+        self.assertEqual((rc, sent), (1, []))
+        self.assertEqual(len(logs), 1)
+
+
 class ExplainInputTest(unittest.TestCase):
     def test_summary_text(self):
         import explain_input

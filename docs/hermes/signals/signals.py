@@ -84,6 +84,21 @@ def run_check(check, send, ack, trigger, log, now):
             log(f"원인 설명 실행 실패: {type(e).__name__}")
 
 
+def run_summary(fetch, send, log):
+    """fetch()는 (status, body). 204 = 휴장일이라 보낼 것 없음(정상 종료). 0=성공·없음, 1=실패."""
+    try:
+        status, body = fetch()
+        if status == 204:
+            return 0
+        if status != 200 or not body or not body.get("text"):
+            raise RuntimeError(f"summary http {status}")
+        send(body["text"])
+    except Exception as e:  # noqa: BLE001
+        log(f"summary 실패: {type(e).__name__}")
+        return 1
+    return 0
+
+
 def _http(method, url, token=None, body=None, timeout=15):
     """(status, parsed json|None). 409처럼 본문이 있는 오류 상태도 돌려준다."""
     data = json.dumps(body).encode() if body is not None else None
@@ -144,15 +159,8 @@ def main(argv):
         run_check(check, telegram_send, ack, trigger_explain, log_line, datetime.now(timezone.utc))
         return 0
     if cmd == "summary":
-        try:
-            status, body = _http("GET", f"{_base()}/api/signals/summary", token)
-            if status != 200 or not body or not body.get("text"):
-                raise RuntimeError(f"summary http {status}")
-            telegram_send(body["text"])
-        except Exception as e:  # noqa: BLE001
-            log_line(f"summary 실패: {type(e).__name__}")
-            return 1
-        return 0
+        return run_summary(lambda: _http("GET", f"{_base()}/api/signals/summary", token),
+                           telegram_send, log_line)
     print("usage: signals.py check|summary", file=sys.stderr)
     return 2
 
