@@ -7,7 +7,7 @@
 성공하면 stdout은 비어 있다(cron 메일·로그가 쌓이지 않게). 실패는 ~/logs/signals.log 에 한 줄.
 환경값(없으면 ~/.hermes/.env): STOCK_BASE_URL, SIGNALS_TOKEN, TELEGRAM_BOT_TOKEN,
   SIGNALS_CHAT_ID, SIGNALS_EXPLAIN_JOB_ID
-서버 배치: ~/.hermes/scripts/signals.py (표준 라이브러리만 쓴다)
+서버 배치: ~/.hermes/signals/signals.py (표준 라이브러리만 쓴다. 설치 절차는 README.md)
 """
 import json
 import os

@@ -29,22 +29,32 @@ psql "$DATABASE_URL" -f db/signals-schema.sql
 | `SIGNALS_EXPLAIN_TOKEN` | `openssl rand -hex 32` (explain-claim 하나만). `AGENT_TOKEN`·`SIGNALS_TOKEN`과 다른 값 |
 | `SIGNALS_MODE` | `shadow` (기본값. 알림을 만들되 보내지 않고 기록만) |
 
-- 토큰은 화면에 찍지 않는다. 서버에서 `~/set-kis.sh`처럼 "값은 화면·파일에 안 남김" 방식(생성 후 변수로만 들고 있다가 Coolify API로 넣고 같은 값을 `~/.hermes/.env`에 쓴다)으로 처리한다. `echo`·`cat`으로 확인하지 말 것.
+- 토큰은 화면에 찍지 않는다. **서버에서** 생성해 `~/.hermes/.env`에 바로 붙이고 변수는 지운다(`echo`·`cat`으로 확인 금지):
+  ```bash
+  cp ~/.hermes/.env ~/.hermes/.env.bak-$(date +%Y%m%d)
+  T=$(openssl rand -hex 32); printf 'SIGNALS_TOKEN=%s\n' "$T" >> ~/.hermes/.env; unset T
+  T=$(openssl rand -hex 32); printf 'SIGNALS_EXPLAIN_TOKEN=%s\n' "$T" >> ~/.hermes/.env; unset T
+  ```
+  같은 값을 Coolify에도 넣어야 한다. 헤드리스 서버라 클립보드가 없으므로 둘 중 하나: (a) Coolify 대시보드 환경변수 화면에서, 남이 못 보는 터미널에서 값을 한 번만 읽어(`grep ^SIGNALS_TOKEN= ~/.hermes/.env`) 붙여 넣고 터미널을 지운다. (b) 서버의 `capi` 도우미(`~/.local/bin/capi`, RUNBOOK "stock 앱" 절에 설명)로 앱 envs API에 넣되 값은 `.env`에서 변수로만 읽어 명령줄·출력에 찍지 않는다. `~/set-kis.sh`는 KIS 키 전용이라 토큰에는 쓸 수 없다.
+- `SIGNALS_MODE=shadow`는 Coolify에서 값으로 직접 입력(비밀 아님).
 - 운영에서 `KIS_BASE_URL`에 `openapivts`가 없으면 `check`가 503으로 거부한다(주문 가능한 실전 서버에 붙는 사고 방지). 이미 모의투자 값이면 그대로 둔다.
 
 ## 3. 앱 배포
 
-main 병합 후 `git push origin main` → 웹훅 자동 배포. (수동: `capi POST "/deploy?uuid=zwdzpbgnxgvhzijsvbi81tn9"`)
+**사용자 승인 후:** `feat/market-signals`를 main에 병합하고 push(자동배포). (수동: `capi POST "/deploy?uuid=zwdzpbgnxgvhzijsvbi81tn9"`)
 배포 후 아직 호스트 설정 전이므로 `SIGNALS_TOKEN`으로 `GET /api/signals/health`만 먼저 열어 본다(200이면 스키마·토큰 정상).
 
 ## 4. 서버 호스트 설치
 
+서버에는 저장소 체크아웃이 없다. Mac의 저장소에서 scp로 복사한다.
+
 ```bash
-mkdir -p ~/.hermes/signals ~/.hermes/scripts ~/logs
-cp docs/hermes/signals/signals.py docs/hermes/signals/signals_watchdog.sh ~/.hermes/signals/
-cp docs/hermes/signals/AGENTS.md ~/.hermes/signals/AGENTS.md
-cp docs/hermes/signals/explain_input.py ~/.hermes/scripts/explain_input.py
+ssh -i ~/.ssh/oci_coolify ubuntu@129.225.167.219 'mkdir -p ~/.hermes/signals ~/.hermes/scripts ~/logs'
+scp -i ~/.ssh/oci_coolify docs/hermes/signals/{signals.py,signals_watchdog.sh,AGENTS.md} ubuntu@129.225.167.219:~/.hermes/signals/
+scp -i ~/.ssh/oci_coolify docs/hermes/signals/explain_input.py ubuntu@129.225.167.219:~/.hermes/scripts/
 ```
+
+이후 4~6절 명령은 서버에서 실행한다.
 
 `~/.hermes/.env`에 추가(없는 키만. 편집 전 `cp ~/.hermes/.env ~/.hermes/.env.bak-$(date +%Y%m%d)`):
 
@@ -69,7 +79,9 @@ hermes cron create "0 3 1 1 *" "장중 신호 원인 추정을 작성하라" \
 
 - `"0 3 1 1 *"`은 사실상 수동 실행용 자리표시다(2월 31일 같은 스케줄은 거부됨). 실제 실행은 `signals.py`가 새 🟠·🔴 사건에서 `hermes cron run <id>`로 깨운다.
 - 도구 제한: `~/.hermes/cron/jobs.json`을 백업(`cp … jobs.json.bak-$(date +%Y%m%d)`)한 뒤 그 작업에 `"enabled_toolsets": ["search"]`를 넣는다(search = web_search만. cron은 cronjob·messaging·clarify를 항상 끈다). 확인: `hermes cron list`.
-- 만들어진 작업 id를 `SIGNALS_EXPLAIN_JOB_ID`로 `.env`에 넣는다.
+- 작업 id는 `hermes cron list`에서 `signals-explain` 줄의 id를 읽어 `SIGNALS_EXPLAIN_JOB_ID=<id>`로 `.env`에 넣는다(id는 비밀 아님).
+- `"0 3 1 1 *"`은 1년에 한 번(1/1 03:00) 저절로 돌지만, 그때도 사건이 없으면 `wakeAgent: false`라 무해하다.
+- `jobs.json` 수정이 다음 실행에 반영되는지·gateway 재시작이 필요한지는 문서에 없다. 재시작 불필요 여부는 첫 실행으로 확인(필요하면 `systemctl --user restart hermes-gateway`).
 - `explain_input.py`가 `{"wakeAgent": false}`를 출력하면(설명할 사건 없음, 모드 off 포함) Hermes는 LLM을 부르지 않고 아무것도 보내지 않는다(2026-12-07 확인).
 
 ## 6. 호스트 crontab
@@ -89,7 +101,7 @@ hermes cron create "0 3 1 1 *" "장중 신호 원인 추정을 작성하라" \
 - 15:40 요약이 전용 그룹에 도착.
 - `GET /api/signals/health`(Bearer `SIGNALS_TOKEN`)의 `lastOkSlot`이 최근 회차를 가리킨다. `firstComputeSlot`은 그날 첫 계산 회차.
 - 감시자 복구 알림 시험: 앱 health를 막지 말고 `~/.signals-watchdog.state`를 장애 상태로 바꿔 "✅ 신호 감시 복구" 1통이 오는지 본다.
-- shadow 중에는 사건 알림이 가지 않는다(기록만). 요약에서 사건 수를 본다.
+- shadow에서도 그룹에는 15:40 요약과, 새 🟠·🔴 사건에 대한 `[시험]` 접두 원인 설명이 간다(의도된 동작, 스펙 §7.3·§9). withheld되는 것은 실시간 알림(사건 알림 본문)뿐이다. 요약에서 사건 수를 본다.
 
 ## 8. 2주 그림자 → 라이브
 

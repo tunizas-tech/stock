@@ -4,7 +4,7 @@
 POST /api/signals/explain-claim(SIGNALS_EXPLAIN_TOKEN)으로 아직 설명 안 된 🟠·🔴 사건 1건을 가져간다.
 - 사건 없음(204)이나 어떤 오류든 → 마지막 줄 {"wakeAgent": false} 만 출력: Hermes가 LLM을 깨우지 않고 아무것도 보내지 않는다.
 - 사건 있음 → 사건 요약(시각 KST·등급·신호·모드)을 출력해 에이전트가 읽게 한다.
-서버 배치: ~/.hermes/scripts/explain_input.py
+서버 배치: ~/.hermes/scripts/explain_input.py (Hermes --script는 이 폴더에서 찾는다. 설치 절차는 README.md)
 """
 import json
 import os

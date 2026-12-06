@@ -68,7 +68,7 @@ select * from journal order by date;
 | `APP_PASS` | **예** | 긴 비밀번호. 이게 없으면 관측소·매매일지가 인터넷에 열린다 |
 | `KIS_APP_KEY` | 예 | KIS 앱키 |
 | `KIS_APP_SECRET` | 예 | KIS 시크릿 |
-| `KIS_BASE_URL` | 선택 | 모의투자 키면 `https://openapivts.koreainvestment.com:29443`. 비우면 실전 서버 |
+| `KIS_BASE_URL` | 선택(**장중 신호 알림을 쓰면 필수**) | 모의투자 키면 `https://openapivts.koreainvestment.com:29443`. 비우면 실전 서버. 장중 신호는 운영에서 `openapivts`가 아니면 503으로 거부한다 |
 | `DATABASE_URL` | **예** | Coolify Postgres 연결 문자열. 뉴스·매매일지·보유관심종목이 공용으로 쓴다. 없으면 매매일지·보유관심종목은 브라우저 localStorage로 떨어지고 `/news`는 안내 문구만 보인다 |
 | `AGENT_TOKEN` | 선택 | 있으면 `POST /api/journal/agent`·뉴스·관측소를 Bearer로 열어 Hermes가 쓴다. `openssl rand -hex 32` |
 | `SIGNALS_TOKEN` | 선택 | 장중 신호 알림의 check·ack·summary·health를 Bearer로 연다. `openssl rand -hex 32`. 서버 설치·운영은 `docs/hermes/signals/README.md` |
