@@ -98,8 +98,8 @@ describe("evaluateRounds", () => {
 
   it("vix disabled is always null", () => {
     const r = round("10:00", { vix: rd(30, { prevClose: 20, sourceAt: slotUtc("10:00") }) });
-    expect(evaluateRounds([r], th)[0].cond.VIX_JUMP).toBe(true);
-    expect(evaluateRounds([r], { ...th, vixEnabled: false })[0].cond.VIX_JUMP).toBeNull();
+    expect(evaluateRounds([r], { ...th, vixEnabled: true })[0].cond.VIX_JUMP).toBe(true);
+    expect(evaluateRounds([r], th)[0].cond.VIX_JUMP).toBeNull();
   });
 
   it("skips close rounds and krw uses won", () => {

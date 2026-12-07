@@ -27,7 +27,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   nqDropPct: -1.0,
   vixJumpPct: 10,
   krwJumpWon: 10,
-  vixEnabled: true,
+  // 프로브(docs/superpowers/specs/2026-12-07-market-signals-probe.md): ^VIX 마지막 봉이 06:15 KST에서 한 시간 내내 멈춰 있어 기본 제외.
+  vixEnabled: false,
 };
 
 export const SIGNAL_GROUP: Record<SignalId, Group> = {

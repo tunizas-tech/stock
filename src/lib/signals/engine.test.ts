@@ -42,7 +42,7 @@ describe("evaluateDay", () => {
       krw: yahoo(hm, 1_477, 1_465), // +12원
       vix: yahoo(hm, 17.76, 16), // +11%
     }));
-    const out = evaluateDay(DAY, rounds, th);
+    const out = evaluateDay(DAY, rounds, { ...th, vixEnabled: true });
     expect(out.alerts).toEqual([]);
     expect(out.incidents).toEqual([]);
     expect(out.states[0].NQ_DROP).toBe("on_background");

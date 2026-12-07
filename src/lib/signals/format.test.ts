@@ -62,11 +62,10 @@ describe("formatAlert", () => {
   it("missing abroad data names each source", () => {
     const { rounds, inc, ev, day } = setup();
     day.signals[0].fresh = { ...day.signals[0].fresh, vix: "stale", krw: "failed" };
-    const text = formatAlert(ev, inc, day, rounds, 3);
-    expect(text).toContain("해외 데이터 없음(원/달러, VIX)");
-    expect(formatAlert(ev, inc, day, rounds, 3, { ...DEFAULT_THRESHOLDS, vixEnabled: false })).toContain(
-      "해외 데이터 없음(원/달러)",
+    expect(formatAlert(ev, inc, day, rounds, 3, { ...DEFAULT_THRESHOLDS, vixEnabled: true })).toContain(
+      "해외 데이터 없음(원/달러, VIX)",
     );
+    expect(formatAlert(ev, inc, day, rounds, 3)).toContain("해외 데이터 없음(원/달러)");
   });
 });
 
