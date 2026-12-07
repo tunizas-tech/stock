@@ -66,12 +66,45 @@ describe("collectRound", () => {
         : new Promise<Response>((r) => setTimeout(() => r(json(valid)), 6_000)),
     );
     const p = collectRound(d);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     const data = await p;
     expect(data.frgnSpot?.ok).toBe(false);
     expect(data.frgnFut?.ok).toBe(false);
     expect(data.kospi?.ok).toBe(false);
     expect(data.nq?.ok).toBe(true);
+  });
+
+  it("kis timeout is retried once and succeeds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const valid = { rt_cd: "0", output: [{ frgn_ntby_tr_pbmn: "5", frgn_ntby_qty: "5", bstp_nmix_prpr: "5" }] };
+    let spotCalls = 0;
+    const { d, calls } = deps((url) => {
+      if (url.includes("yahoo")) return yahooBody(1, 1, [1]);
+      if (url.includes("FID_INPUT_ISCD=KSP") && ++spotCalls === 1) return new Promise<Response>(() => {}); // 첫 시도는 응답 없음
+      return json(valid);
+    });
+    const p = collectRound(d);
+    // 토큰 파일 I/O가 진짜 비동기라 가짜 시계를 조금씩 넘기며 틱을 양보한다.
+    let done = false;
+    void p.finally(() => { done = true; });
+    for (let i = 0; i < 2_000 && !done; i++) {
+      await new Promise((r) => setImmediate(r));
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    const data = await p;
+    expect(data.frgnSpot).toEqual({ value: 5, ok: true });
+    expect(calls.filter((u) => u.includes("FID_INPUT_ISCD=KSP")).length).toBe(2);
+    expect(calls.filter((u) => u.includes("FID_INPUT_ISCD=K2I")).length).toBe(1);
+  });
+
+  it("kis rt_cd error is not retried", async () => {
+    const { d, calls } = deps((url) =>
+      url.includes("yahoo") ? yahooBody(1, 1, [1]) : json({ rt_cd: "1", msg1: "err", output: [] }),
+    );
+    const data = await collectRound(d);
+    expect(data.frgnSpot?.ok).toBe(false);
+    expect(calls.filter((u) => u.includes("FID_INPUT_ISCD=KSP")).length).toBe(1);
+    expect(calls.filter((u) => u.includes("inquire-index-price")).length).toBe(1);
   });
 
   it("yahoo timeout becomes ok:false", async () => {
