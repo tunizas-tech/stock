@@ -1,10 +1,11 @@
 // KIS Developers 국내주식 시세·펀더멘털 어댑터 (서버 전용 — 앱키/시크릿을 다루므로 클라이언트 import 금지).
-// 토큰 발급(POST /oauth2/tokenP)은 유량 제한이 있어 모듈 전역으로 캐시한다(PRD §12).
+// 토큰 발급(POST /oauth2/tokenP)은 유량 제한이 있어 공용 파일 캐시를 쓴다(PRD §12).
 // 현재가: GET /uapi/domestic-stock/v1/quotations/inquire-price (tr_id FHKST01010100).
 // 이 응답에 per/pbr/hts_avls(시가총액, 억 원)/w52_hgpr(52주 최고가)도 실려 온다.
 // 기간별시세(일/주/월봉) 4종: 국내주식 FHKST03010100 · 국내지수 FHKUP03500100
 // · 해외주식 HHDFS76240000 · 해외지수 FHKST03030100. 응답 output2는 최신순 → 오름차순으로 뒤집는다.
 
+import { getKisToken } from "../../../scripts/lib/kis-token.mjs";
 import type { Candle, Fundamentals, Period, Quote } from "../types";
 
 // 모의투자 키는 도메인이 다르다(openapivts…:29443). KIS_BASE_URL로 바꾼다. 기본은 실전.
@@ -15,37 +16,9 @@ export interface KisCredentials {
   appSecret: string;
 }
 
-interface CachedToken {
-  token: string;
-  expiresAt: number; // epoch ms
-}
-
-const tokenCache = new Map<string, CachedToken>();
-
-async function getToken({ appKey, appSecret }: KisCredentials): Promise<string> {
-  const cached = tokenCache.get(appKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.token;
-
-  const res = await fetch(`${BASE}/oauth2/tokenP`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      grant_type: "client_credentials",
-      appkey: appKey,
-      appsecret: appSecret,
-    }),
-  });
-  if (!res.ok) throw new Error(`KIS 토큰 발급 실패 HTTP ${res.status}`);
-  const body = (await res.json()) as {
-    access_token: string;
-    expires_in: number;
-  };
-  tokenCache.set(appKey, {
-    token: body.access_token,
-    // 만료 60초 전까지만 사용
-    expiresAt: Date.now() + (body.expires_in - 60) * 1000,
-  });
-  return body.access_token;
+// 토큰 캐시는 앱·스크립트 공용 파일(scripts/lib/kis-token.mjs)이다 — 프로세스마다 따로 발급하면 분당 제한에 걸린다.
+function getToken({ appKey, appSecret }: KisCredentials): Promise<string> {
+  return getKisToken({ base: BASE, appKey, appSecret });
 }
 
 /** 현재가 조회 공통 — 시세와 펀더멘털이 같은 응답을 쓴다. */

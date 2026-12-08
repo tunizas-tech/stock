@@ -7,6 +7,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkBasicAuth, isAuthConfigured } from "@/lib/server/basic-auth";
 import { checkAgentBearer, isAgentRoute } from "@/lib/server/agent-auth";
+import { signalsBearerOk } from "@/lib/server/signals-auth";
 
 export function middleware(req: NextRequest) {
   const user = process.env.APP_USER;
@@ -16,6 +17,17 @@ export function middleware(req: NextRequest) {
   // 에이전트 문: 정확히 세 (메서드,경로)만 Bearer로 연다. Basic Auth 설정 여부와 무관하게
   // 토큰이 맞으면 통과 — 토큰이 없거나 틀리면 아래 Basic Auth로 떨어진다.
   if (isAgentRoute(req.method, req.nextUrl.pathname) && checkAgentBearer(auth, process.env.AGENT_TOKEN)) {
+    return NextResponse.next();
+  }
+
+  // 신호 문: SIGNALS_TOKEN은 check·ack·summary·health, SIGNALS_EXPLAIN_TOKEN은 explain-claim 하나만.
+  // 에이전트 문과 같은 모양 — 틀리면 끊지 않고 Basic Auth로 떨어진다(summary·health는 사람도 연다).
+  if (
+    signalsBearerOk(req.method, req.nextUrl.pathname, auth, {
+      SIGNALS_TOKEN: process.env.SIGNALS_TOKEN,
+      SIGNALS_EXPLAIN_TOKEN: process.env.SIGNALS_EXPLAIN_TOKEN,
+    })
+  ) {
     return NextResponse.next();
   }
 

@@ -14,11 +14,11 @@
 // 재시도, 1.5초 간격, atomicWrite)을 그대로 따른다.
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { getKisToken } from "./lib/kis-token.mjs";
 
 // 모의투자 키는 도메인이 다르다(openapivts…:29443). KIS_BASE_URL로 바꾼다. 기본은 실전.
 const BASE = process.env.KIS_BASE_URL?.replace(/\/+$/, "") || "https://openapi.koreainvestment.com:9443";
 const OUT_DIR = "data/flow";
-const TOKEN_FILE = "data/.kis-token.json";
 const GAP_MS = 1500; // backtest-fetch.mjs와 동일 — 0.35초는 간헐 실패, 1.5초가 안정적.
 
 const appkey = process.env.KIS_APP_KEY;
@@ -91,46 +91,16 @@ async function atomicWrite(path, data) {
 
 // ── 토큰: 발급 자체에 분당 제한이 있어 파일에 캐시한다 (backtest-fetch.mjs와 공유) ──
 async function getToken() {
-  if (existsSync(TOKEN_FILE)) {
-    try {
-      const c = JSON.parse(await readFile(TOKEN_FILE, "utf8"));
-      // 실전 토큰을 모의 서버에(또는 반대로) 재사용하면 안 되므로 발급처가 같을 때만 쓴다.
-      if (c.expiresAt > Date.now() && c.base === BASE) {
-        console.log("  캐시된 토큰 재사용");
-        return c.token;
-      }
-    } catch (e) {
-      console.log(`  경고: 토큰 캐시 파일이 손상되어 무시합니다 (${TOKEN_FILE}) — 새로 발급합니다.`);
-    }
-  }
+  // 캐시 판단·발급·원자적 저장은 공용 모듈이 한 번 시도한다. 8회 재시도·30초 대기·로그는 여기 둔다.
   for (let i = 1; i <= 8; i++) {
-    let body;
     try {
-      const res = await fetch(`${BASE}/oauth2/tokenP`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ grant_type: "client_credentials", appkey, appsecret }),
-      });
-      body = await res.json();
+      const token = await getKisToken({ base: BASE, appKey: appkey, appSecret: appsecret });
+      console.log("  토큰 확보 (캐시 재사용 또는 새 발급)");
+      return token;
     } catch (e) {
-      console.log(`  토큰 대기 ${i}/8 — 네트워크/응답 오류: ${e.message}`);
+      console.log(`  토큰 대기 ${i}/8 — ${e.message}`);
       await sleep(30000);
-      continue;
     }
-    if (body.access_token) {
-      await atomicWrite(
-        TOKEN_FILE,
-        JSON.stringify({
-          token: body.access_token,
-          expiresAt: Date.now() + (body.expires_in - 120) * 1000,
-          base: BASE,
-        })
-      );
-      console.log("  새 토큰 발급");
-      return body.access_token;
-    }
-    console.log(`  토큰 대기 ${i}/8 — ${body.error_description ?? body.msg1 ?? "?"}`);
-    await sleep(30000);
   }
   throw new Error("토큰 발급 실패");
 }

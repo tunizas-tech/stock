@@ -12,15 +12,16 @@
 
 ## 1. Postgres 준비 (1회)
 
-Coolify에서 PostgreSQL 리소스 생성 → `db/news-schema.sql`, `db/journal-schema.sql`, `db/portfolio-schema.sql`을 순서대로 1회 실행:
+Coolify에서 PostgreSQL 리소스 생성 → `db/news-schema.sql`, `db/journal-schema.sql`, `db/portfolio-schema.sql`, `db/signals-schema.sql`을 순서대로 1회 실행(signals는 장중 신호 알림용, 앱 배포 전에):
 
 ```bash
 psql "$DATABASE_URL" -f db/news-schema.sql
 psql "$DATABASE_URL" -f db/journal-schema.sql
 psql "$DATABASE_URL" -f db/portfolio-schema.sql
+psql "$DATABASE_URL" -f db/signals-schema.sql
 ```
 
-세 파일 모두 `create table if not exists`라 재배포·재실행해도 안전하다(멱등).
+네 파일 모두 `create table if not exists`라 재배포·재실행해도 안전하다(멱등).
 
 **컬럼이 추가된 배포에서는 `portfolio-schema.sql`을 한 번 더 돌린다.** 파일 끝의
 `alter table … add column if not exists` 줄이 기존 테이블에 새 컬럼을 붙인다(멱등).
@@ -67,9 +68,12 @@ select * from journal order by date;
 | `APP_PASS` | **예** | 긴 비밀번호. 이게 없으면 관측소·매매일지가 인터넷에 열린다 |
 | `KIS_APP_KEY` | 예 | KIS 앱키 |
 | `KIS_APP_SECRET` | 예 | KIS 시크릿 |
-| `KIS_BASE_URL` | 선택 | 모의투자 키면 `https://openapivts.koreainvestment.com:29443`. 비우면 실전 서버 |
+| `KIS_BASE_URL` | 선택(**장중 신호 알림을 쓰면 필수**) | 모의투자 키면 `https://openapivts.koreainvestment.com:29443`. 비우면 실전 서버. 장중 신호는 운영에서 `openapivts`가 아니면 503으로 거부한다 |
 | `DATABASE_URL` | **예** | Coolify Postgres 연결 문자열. 뉴스·매매일지·보유관심종목이 공용으로 쓴다. 없으면 매매일지·보유관심종목은 브라우저 localStorage로 떨어지고 `/news`는 안내 문구만 보인다 |
 | `AGENT_TOKEN` | 선택 | 있으면 `POST /api/journal/agent`·뉴스·관측소를 Bearer로 열어 Hermes가 쓴다. `openssl rand -hex 32` |
+| `SIGNALS_TOKEN` | 선택 | 장중 신호 알림의 check·ack·summary·health를 Bearer로 연다. `openssl rand -hex 32`. 서버 설치·운영은 `docs/hermes/signals/README.md` |
+| `SIGNALS_EXPLAIN_TOKEN` | 선택 | 원인 설명 작업 전용(explain-claim 하나만). `SIGNALS_TOKEN`과 다른 값 |
+| `SIGNALS_MODE` | 선택 | `shadow`(기본, 실시간 알림 보류·기록만. 요약과 `[시험]` 원인 설명은 전송) / `live`(전송) / `off`(비상 스위치). 처음엔 `shadow` |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 | 뉴스용 |
 | `FINNHUB_API_KEY` | 선택 | 미국 종목 시세 폴백 |
 

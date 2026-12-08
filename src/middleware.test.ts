@@ -41,4 +41,15 @@ describe("middleware", () => {
     delete process.env.AGENT_TOKEN;
     expect(middleware(post("/api/journal/agent", "Bearer t")).status).toBe(401);
   });
+
+  it("신호 토큰은 신호 경로만, 설명 토큰은 explain-claim만 연다", () => {
+    process.env.SIGNALS_TOKEN = "s";
+    process.env.SIGNALS_EXPLAIN_TOKEN = "e";
+    expect(middleware(post("/api/signals/check", "Bearer s")).status).toBe(200);
+    expect(middleware(post("/api/signals/explain-claim", "Bearer e")).status).toBe(200);
+    expect(middleware(post("/api/signals/explain-claim", "Bearer s")).status).toBe(401);
+    expect(middleware(post("/api/signals/check", "Bearer e")).status).toBe(401);
+    expect(middleware(post("/api/journal/agent", "Bearer s")).status).toBe(401);
+    expect(middleware(post("/api/signals/check", "Bearer wrong")).status).toBe(401);
+  });
 });
