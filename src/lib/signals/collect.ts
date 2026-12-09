@@ -8,8 +8,8 @@ const KIS_TIMEOUT_MS = 5_000;
 const YAHOO_TIMEOUT_MS = 4_000;
 /** 모의서버 호출 제한(초당 건수가 실전보다 훨씬 낮다)을 넘지 않게 KIS 호출 사이를 1초 띄운다. */
 const KIS_GAP_MS = 1_000;
-const BROWSER_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+// Yahoo는 쿠키 없는 긴 Chrome UA를 429로 막고 짧은 "Mozilla/5.0"은 200으로 준다(2026-12-09 서버 실측).
+const BROWSER_UA = "Mozilla/5.0";
 
 export interface CollectDeps {
   fetchImpl: typeof fetch;

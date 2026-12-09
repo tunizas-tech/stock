@@ -130,6 +130,18 @@ describe("collectRound", () => {
     expect(data.frgnSpot?.ok).toBe(true);
   });
 
+  it("yahoo is called with the short user-agent", async () => {
+    // 2026-12-09 서버 실측: 긴 Chrome UA는 429(Too Many Requests), "Mozilla/5.0"은 200.
+    const { d } = deps(() => yahooBody(1, 1, [1]));
+    await collectRound(d);
+    const fetchImpl = d.fetchImpl as unknown as ReturnType<typeof vi.fn>;
+    const yahooCalls = fetchImpl.mock.calls.filter(([u]) => String(u).includes("finance.yahoo.com"));
+    expect(yahooCalls.length).toBe(3);
+    for (const [, init] of yahooCalls) {
+      expect((init as RequestInit).headers).toEqual({ "user-agent": "Mozilla/5.0" });
+    }
+  });
+
   it("yahoo bar time and prevClose are captured", async () => {
     const { d, calls } = deps((url) => {
       if (url.includes("yahoo")) return yahooBody(21_000.5, 21_300, [1_765_000_000, 1_765_000_300]);
