@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { TrendRow } from "@/lib/server/trend-data";
 import { TREND_PERIODS } from "@/lib/trend/trend";
-import { cellLabel, cellTone } from "@/lib/trend/format";
+import { cellLabel, cellTone, TREND_LEGEND } from "@/lib/trend/format";
 
 const PERIOD_HEAD: Record<(typeof TREND_PERIODS)[number], string> = { 20: "단기(20일)", 60: "중기(60일)", 200: "장기(200일)" };
 // 국내 관례: 상승 빨강, 하락 파랑(앱의 gain/loss 토큰은 서양식이라 여기서는 쓰지 않는다)
@@ -79,6 +79,7 @@ export function TrendTable({ onSelectIndex, selectedCode }: { onSelectIndex: (in
           </table>
         )}
       </div>
+      <p className="mt-2 text-xs text-muted">{TREND_LEGEND}</p>
     </section>
   );
 }

@@ -14,3 +14,6 @@ export function cellTone(cell: TrendCell | null): "up" | "down" | "flat" | "none
   if (!cell) return "none";
   return cell.dir === "up" ? "up" : cell.dir === "down" ? "down" : "flat";
 }
+
+/** 표 아래 한 줄 — %를 "기간 수익률"로 오해하지 않게(리뷰 지적). */
+export const TREND_LEGEND = "값 = 종가가 n일 평균에서 떨어진 거리 · ↑ 상승 ↓ 하락 → 전환 중 (평균선 위/아래 + 평균선이 5거래일 전보다 오르는지/내리는지)";

@@ -17,3 +17,12 @@ describe("trend format", () => {
     expect(cellTone(null)).toBe("none");
   });
 });
+
+describe("trend legend", () => {
+  it("explains that pct is distance from the average and names the arrows", async () => {
+    const { TREND_LEGEND } = await import("./format");
+    expect(TREND_LEGEND).toContain("평균");
+    expect(TREND_LEGEND).toContain("거리");
+    for (const s of ["↑ 상승", "↓ 하락", "→ 전환 중"]) expect(TREND_LEGEND).toContain(s);
+  });
+});

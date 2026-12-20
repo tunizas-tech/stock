@@ -90,7 +90,10 @@ export default function DashboardPage() {
         selectedCode={selectedIndex.code}
         onSelectIndex={(code) => {
           const idx = INDICES.find((i) => i.code === code);
-          if (idx) setSelectedIndex(idx);
+          if (!idx) return;
+          setSelectedIndex(idx);
+          // 차트는 화면 아래쪽이라 눌러도 변화가 안 보인다 — 차트로 스크롤한다(리뷰 지적).
+          document.getElementById("index-chart")?.scrollIntoView({ behavior: "smooth", block: "start" });
         }}
       />
 
@@ -163,7 +166,7 @@ function TopSectors({ groups }: { groups: SectorGroup[] }) {
 
 function IndexChartSection({ selected, onSelect }: { selected: IndexDef; onSelect: (idx: IndexDef) => void }) {
   return (
-    <section className="mt-10">
+    <section id="index-chart" className="mt-10 scroll-mt-6">
       <h2 className="mb-3 font-serif text-xl font-semibold text-ink">
         시장 지수
       </h2>
