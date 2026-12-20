@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { CandlePanel } from "@/components/CandlePanel";
+import { TrendTable } from "@/components/TrendTable";
 import { db } from "@/lib/data";
-import { INDICES } from "@/lib/indices";
+import { INDICES, type IndexDef } from "@/lib/indices";
 import { loadSectorGroups } from "@/lib/portfolio/sector-summary";
 import { sectorColor, type SectorGroup } from "@/lib/portfolio/sector";
 
@@ -52,6 +53,8 @@ export default function DashboardPage() {
     journal: 0,
   });
   const [error, setError] = useState<string | null>(null);
+  // 지수 추세 표의 행을 누르면 아래 지수 차트가 그 지수로 바뀌도록 선택 상태를 페이지가 갖는다.
+  const [selectedIndex, setSelectedIndex] = useState<IndexDef>(INDICES[0]);
   // 포트폴리오 카드 밑에 붙는 "어느 산업에 얼마나" 한 줄(9단계). 시세가 필요해 카운트와
   // 따로 받는다 — 시세가 늦어도 카운트는 먼저 뜬다.
   const [sectors, setSectors] = useState<SectorGroup[]>([]);
@@ -81,6 +84,14 @@ export default function DashboardPage() {
       <PageHeader
         kicker="quiet analysis room"
         title="차분히 되돌아보는 공부 노트"
+      />
+
+      <TrendTable
+        selectedCode={selectedIndex.code}
+        onSelectIndex={(code) => {
+          const idx = INDICES.find((i) => i.code === code);
+          if (idx) setSelectedIndex(idx);
+        }}
       />
 
       <p className="mb-8 max-w-2xl text-sm leading-relaxed text-muted">
@@ -120,7 +131,7 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      <IndexChartSection />
+      <IndexChartSection selected={selectedIndex} onSelect={setSelectedIndex} />
 
       <div className="mt-8">
         {error && <p className="mb-4 text-xs text-loss">{error}</p>}
@@ -150,8 +161,7 @@ function TopSectors({ groups }: { groups: SectorGroup[] }) {
   );
 }
 
-function IndexChartSection() {
-  const [selected, setSelected] = useState(INDICES[0]);
+function IndexChartSection({ selected, onSelect }: { selected: IndexDef; onSelect: (idx: IndexDef) => void }) {
   return (
     <section className="mt-10">
       <h2 className="mb-3 font-serif text-xl font-semibold text-ink">
@@ -161,7 +171,7 @@ function IndexChartSection() {
         {INDICES.map((idx) => (
           <button
             key={idx.code}
-            onClick={() => setSelected(idx)}
+            onClick={() => onSelect(idx)}
             className={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${
               selected.code === idx.code
                 ? "border-accent bg-accent/10 text-accent"
